@@ -684,7 +684,7 @@ private fun HistorySelectionDetails(
         )
         else -> null
     }
-    val drain = standbyDrain(session, startPercent, endPercent, powerSummary)?.let { (drop, perHour) ->
+    val drain = standbyDrain(session, startPercent, endPercent)?.let { (drop, perHour) ->
         val rate = stringResource(R.string.stats_percent_per_hour_value, formatPercentTwoDecimals(perHour))
         if (drop < 0.05) {
             stringResource(R.string.history_drain_value_none, rate)
@@ -727,15 +727,17 @@ private fun HistorySelectionDetails(
     }
 }
 
-/** Battery used during an on-battery standby of at least 10 minutes. */
+/**
+ * Battery used during an on-battery standby of at least 10 minutes. Power is
+ * judged on the whole session, like the endpoints, not on the visible window.
+ */
 private fun standbyDrain(
     session: BehaviorSession,
     startPercent: Double?,
-    endPercent: Double?,
-    power: BehaviorHistoryChart.PowerSummary
+    endPercent: Double?
 ): Pair<Double, Double>? {
     if (session.state != BehaviorState.STANDBY) return null
-    if (power != BehaviorHistoryChart.PowerSummary.ON_BATTERY) return null
+    if (!session.onBatteryThroughout) return null
     if (startPercent == null || endPercent == null) return null
     val hours = (session.endedAt - session.startedAt) / 3_600_000.0
     if (hours < 10.0 / 60) return null

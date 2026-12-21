@@ -158,27 +158,35 @@ object DeviceControlController {
         executePrivileged("settings get global battery_saver_constants")
             .map { value -> value?.trim()?.takeUnless { it.isEmpty() || it == "null" } }
 
+    /** Outcome of a `battery_saver_constants` write, judged by reading it back. */
+    enum class PolicyWriteResult { APPLIED, NOT_APPLIED, UNKNOWN }
+
     /**
      * Writes `battery_saver_constants`, or deletes it for null. Only plain
      * key=value lists reach here (see BatterySaverConstants), so no quoting.
+     * The result comes from reading the value back: a failed read is UNKNOWN,
+     * never "applied" or "not applied", so callers keep their ownership.
      */
-    fun setBatterySaverConstants(value: String?): Boolean {
+    fun setBatterySaverConstants(value: String?): PolicyWriteResult {
         val command =
             if (value == null) {
                 "settings delete global battery_saver_constants"
             } else {
                 "settings put global battery_saver_constants $value"
             }
-        if (executePrivileged(command).isFailure) {
+        val writeFailed = executePrivileged(command).isFailure
+        if (writeFailed) {
             Log.e(TAG, "Battery Saver policy write failed value=$value")
-            return false
         }
-        val actual = batterySaverConstants().getOrNull()
-        val verified = actual == value
-        if (!verified) {
+        val actual = batterySaverConstants().getOrElse {
+            Log.w(TAG, "Battery Saver policy unreadable after write", it)
+            return PolicyWriteResult.UNKNOWN
+        }
+        if (actual == value) return PolicyWriteResult.APPLIED
+        if (!writeFailed) {
             Log.w(TAG, "Battery Saver policy verification failed expected=$value actual=$actual")
         }
-        return verified
+        return PolicyWriteResult.NOT_APPLIED
     }
 
     fun chargingSeparationState(context: Context): Boolean? {

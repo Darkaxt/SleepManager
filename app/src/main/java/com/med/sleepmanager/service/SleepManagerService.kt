@@ -171,6 +171,19 @@ class SleepManagerService : Service() {
     private val syncStopProbeExecutor = Executors.newSingleThreadExecutor()
     private val lidProbeExecutor = Executors.newSingleThreadExecutor()
     private var lidMonitorStartPending = false
+
+    // Bumped whenever a pending lid probe is abandoned (monitor stopped,
+    // disable, destroy), so its late result is ignored.
+    private var lidProbeGeneration = 0
+
+    // Work that needs the real lid switch: held while the first probe runs.
+    private val afterInitialLidProbe = LinkedHashSet<LidDeferredWork>()
+
+    private enum class LidDeferredWork {
+        CREATE_ENABLED_RECOVERY,
+        SCREEN_STATE_REPLAY,
+        SCREEN_EVENT
+    }
     private val diagnosticsExecutor = Executors.newSingleThreadExecutor()
     private var raOfflineProxyCoordinator: RaOfflineProxyCoordinator? = null
     private var raOfflineProxyRestoreInFlight = false
@@ -482,10 +495,18 @@ class SleepManagerService : Service() {
                     // Never apply sleep actions while disabled; a running
                     // disable restore keeps the receiver until it stops.
                     if (AppPreferences.isEnabled(this@SleepManagerService)) {
-                        onScreenOff()
+                        if (!deferUntilLidProbed(LidDeferredWork.SCREEN_EVENT)) {
+                            onScreenOff()
+                        }
                     }
                 }
-                Intent.ACTION_SCREEN_ON -> onScreenOn()
+                Intent.ACTION_SCREEN_ON -> {
+                    // Until the lid switch is read, a closed-lid false wake
+                    // would look like a real wake.
+                    if (!deferUntilLidProbed(LidDeferredWork.SCREEN_EVENT)) {
+                        onScreenOn()
+                    }
+                }
                 Intent.ACTION_POWER_CONNECTED -> {
                     if (!AppPreferences.isEnabled(this@SleepManagerService)) return
                     handler.removeCallbacks(
@@ -760,7 +781,9 @@ class SleepManagerService : Service() {
         registerScreenReceiver()
         refreshLidMonitor()
         startBehaviorHistory()
-        runRecovery(RecoveryEvent.CREATE_ENABLED)
+        if (!deferUntilLidProbed(LidDeferredWork.CREATE_ENABLED_RECOVERY)) {
+            runRecovery(RecoveryEvent.CREATE_ENABLED)
+        }
         Log.i(TAG, "Service started")
     }
 
@@ -924,10 +947,7 @@ class SleepManagerService : Service() {
                 }
 
                 BatterySaverRecoveryDecision.REAPPLY_SLEEP_STATE -> {
-                    if (
-                        DeviceControlController
-                            .setBatterySaverEnabled(true)
-                    ) {
+                    if (batterySaver.reapplySleepState()) {
                         Log.i(
                             TAG,
                             "Recovery -> Battery Saver sleep state re-applied"
@@ -1029,7 +1049,20 @@ class SleepManagerService : Service() {
             Log.i(TAG, message)
         }
 
-        if (intent?.action == ACTION_DISABLE_AND_RESTORE) {
+        val supersededRetry =
+            intent?.action == ACTION_DISABLE_AND_RESTORE &&
+                intent.getBooleanExtra(
+                    DisableRestoreRetryScheduler.EXTRA_AUTOMATIC_RETRY,
+                    false
+                ) &&
+                AppPreferences.isEnabled(this)
+        if (supersededRetry) {
+            // Queued before the user enabled SleepManager again: the enabled
+            // start below takes over instead of a restore-only round.
+            Log.i(TAG, "Disabled restore retry superseded by enable")
+        }
+
+        if (intent?.action == ACTION_DISABLE_AND_RESTORE && !supersededRetry) {
             if (disableRestoreState.isRequested) {
                 // A restore round is still running (e.g. a retry alarm fired
                 // during a network wait). It schedules the next round when it
@@ -1092,7 +1125,9 @@ class SleepManagerService : Service() {
 
         if (!initialScreenStateApplied) {
             initialScreenStateApplied = true
-            runRecovery(RecoveryEvent.SCREEN_STATE_REPLAY)
+            if (!deferUntilLidProbed(LidDeferredWork.SCREEN_STATE_REPLAY)) {
+                runRecovery(RecoveryEvent.SCREEN_STATE_REPLAY)
+            }
         }
 
         return START_STICKY
@@ -1262,6 +1297,9 @@ class SleepManagerService : Service() {
         clearPendingSleepStopWait()
         sleepCycleRuntimeState.clearSkippedByConditions()
         releaseAllSleepTransitionWakeLocks()
+        // No lid or dock automation while restoring; a pending first probe
+        // and anything held for it are dropped. Re-enabling restarts it.
+        stopLidMonitor()
 
         startOwnedDeviceControlRestoreForDisable()
         tailscaleVerifier.prepareForWake()
@@ -1349,6 +1387,19 @@ class SleepManagerService : Service() {
 
         disableRestoreState.complete()
         helperNetworkRestoreHandoffState.clear()
+
+        if (AppPreferences.isEnabled(this)) {
+            // Enabled again while this round was waiting: keep running as an
+            // enabled service. Anything still pending stays recorded and is
+            // restored by the normal wake path.
+            Log.i(TAG, "Disable restore finished after re-enable; resuming")
+            DisableRestoreRetryScheduler.cancel(this)
+            if (!receiverRegistered) registerScreenReceiver()
+            if (!helperResultReceiverRegistered) registerHelperResultReceiver()
+            refreshLidMonitor()
+            startBehaviorHistory()
+            return
+        }
 
         if (!shouldForceStop) {
             DiagnosticsStateStore.recordEvent(this, "SleepManager disabled")
@@ -2087,7 +2138,14 @@ class SleepManagerService : Service() {
         }
     }
 
+    /** Lid and dock automation may act: enabled, not restoring, not destroyed. */
+    private fun lidAutomationAllowed(): Boolean =
+        !serviceDestroyed &&
+            !disableRestoreState.isRequested &&
+            AppPreferences.isEnabled(this)
+
     private fun shouldMonitorLid(): Boolean {
+        if (!lidAutomationAllowed()) return false
         val lidSupported = LidMonitor.isSupported()
         if (!lidSupported) return false
 
@@ -2671,8 +2729,12 @@ class SleepManagerService : Service() {
 
     private fun refreshLidMonitor() {
         if (!shouldMonitorLid()) {
+            // Work held for a probe that will no longer run goes ahead with
+            // the lid treated as unmonitored, as before the probe started.
+            val held = takeHeldLidWork()
             chargingSeparation.restoreOwned("Lid automation disabled")
             stopLidMonitor()
+            runHeldLidWork(held)
             return
         }
 
@@ -2701,16 +2763,52 @@ class SleepManagerService : Service() {
             lastKnownLidClosed = ClamshellStateStore.lastKnownLidClosed(this)
         )
         lidMonitorStartPending = true
+        val generation = ++lidProbeGeneration
         lidProbeExecutor.execute {
+            // Bounded: the read gives up after LidMonitor's own timeout.
             val currentLidState =
                 runCatching { LidMonitor.readCurrentLidClosed() }.getOrNull()
             handler.post {
-                lidMonitorStartPending = false
-                if (!shouldMonitorLid() || clamshellMonitorRuntime.hasLidMonitor) {
-                    return@post
+                // Superseded by stop, disable or destroy: never act on it.
+                if (generation != lidProbeGeneration) return@post
+                val held = takeHeldLidWork()
+                if (shouldMonitorLid() && !clamshellMonitorRuntime.hasLidMonitor) {
+                    startLidMonitor(currentLidState)
                 }
-                startLidMonitor(currentLidState)
+                runHeldLidWork(held)
             }
+        }
+    }
+
+    /**
+     * Holds [work] until the first lid probe finishes. False when no probe is
+     * pending, so the caller runs it now.
+     */
+    private fun deferUntilLidProbed(work: LidDeferredWork): Boolean {
+        if (!lidMonitorStartPending) return false
+        afterInitialLidProbe += work
+        return true
+    }
+
+    /** Ends the pending probe and hands back the work held for it. */
+    private fun takeHeldLidWork(): Set<LidDeferredWork> {
+        lidProbeGeneration++
+        lidMonitorStartPending = false
+        val held = LinkedHashSet(afterInitialLidProbe)
+        afterInitialLidProbe.clear()
+        return held
+    }
+
+    private fun runHeldLidWork(held: Set<LidDeferredWork>) {
+        if (held.isEmpty() || !lidAutomationAllowed()) return
+        if (LidDeferredWork.CREATE_ENABLED_RECOVERY in held) {
+            runRecovery(RecoveryEvent.CREATE_ENABLED)
+        }
+        if (LidDeferredWork.SCREEN_STATE_REPLAY in held) {
+            runRecovery(RecoveryEvent.SCREEN_STATE_REPLAY)
+        } else if (LidDeferredWork.SCREEN_EVENT in held) {
+            // Screen changes during the probe collapse into the current state.
+            applyCurrentScreenState()
         }
     }
 
@@ -2736,6 +2834,9 @@ class SleepManagerService : Service() {
         val monitor = LidMonitor(
             onClosed = {
                 handler.post {
+                    // A close queued before disable or stop must not take
+                    // new ownership of anything.
+                    if (!lidAutomationAllowed()) return@post
                     clamshellLidState.markClosed()
                     observedHistoryLidClosed = true
                     behaviorHistory?.lid(true)
@@ -3027,6 +3128,7 @@ class SleepManagerService : Service() {
     }
 
     private fun stopLidMonitor() {
+        takeHeldLidWork()
         observedHistoryLidClosed = null
         behaviorHistory?.lid(null)
         handler.removeCallbacks(closedLidGuardRunnable)

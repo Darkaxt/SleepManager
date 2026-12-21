@@ -180,6 +180,22 @@ class BehaviorHistoryChartTest {
         assertNull(result.averageStandbyDrainPerHour)
     }
 
+    @Test fun standbyChargingBeforeTheWindowIsNotAveraged() {
+        // Charging 0-60, then on battery until wake at 240. The window starts
+        // at 120, so its power track shows no charging, but the session's
+        // endpoints span the charge and give no real drain rate.
+        val result = chart(
+            listOf(
+                observation(1, 0, event = BehaviorEvent.START, power = true, percent = 80),
+                observation(2, 60, event = BehaviorEvent.CONTEXT, percent = 95),
+                observation(3, 240, BehaviorState.AWAKE, percent = 90)
+            ),
+            fromMinutes = 120
+        )
+        assertTrue(result.externalPower.isEmpty())
+        assertNull(result.averageStandbyDrainPerHour)
+    }
+
     @Test fun noRecordingsMeansAnEmptyChart() {
         assertTrue(chart(emptyList()).isEmpty)
     }

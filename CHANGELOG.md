@@ -13,6 +13,14 @@
 - The Battery Saver restore participant stays pending while the sleep-time Battery Saver
   policy change is not yet put back, so the disable retry also retries that restore.
 - Helper compatibility matrix follows upstream: Helper 1.1.1 is no longer tested.
+- Pre-release audit fixes: the Battery Saver policy write is judged by reading it back, and an
+  unreadable result keeps ownership so the original can still be restored; the policy is only
+  restored after Battery Saver itself and either one pending keeps the restore pending;
+  recovery re-applies Battery Saver without the forced dark theme; enabled recovery and the
+  first screen replay wait for the off-main lid probe, so a closed-lid restart is not taken as
+  a real wake; a late lid probe or closed-lid callback no longer acts after disable; a
+  re-enable during a disable restore keeps the service running and a stale retry alarm no
+  longer starts a restore-only round; battery history drain uses whole-session power.
 - Main 0.9.0.1/code 586; Helper unchanged 1.1.7.2/code 1123; fork signing identity unchanged.
 
 ## 0.8.1.1 — 2026-11-28

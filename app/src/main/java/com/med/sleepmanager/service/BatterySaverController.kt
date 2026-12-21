@@ -226,13 +226,19 @@ internal class BatterySaverController(
         }
     }
 
+    /**
+     * Restores Battery Saver, then its policy. The policy is only put back
+     * once Battery Saver is back to the user's state, so the theme never
+     * flips while the screen is on; either one still pending fails the
+     * restore so the caller keeps retrying.
+     */
     fun restoreOwned(reason: String): Boolean {
-        val restored = restoreOwnedBatterySaver(reason)
-        // After Battery Saver is back to the user's state, so the theme never
-        // flips while the screen is on.
-        restoreDarkThemeSetting(reason)
-        return restored
+        if (!restoreOwnedBatterySaver(reason)) return false
+        return restoreDarkThemeSetting(reason)
     }
+
+    /** Recovery: re-applies the sleep state without the forced dark theme. */
+    fun reapplySleepState(): Boolean = enableBatterySaverWithoutDarkTheme()
 
     private fun restoreOwnedBatterySaver(reason: String): Boolean {
         val owned = DeviceControlStore.batterySaver(context)
@@ -293,50 +299,96 @@ internal class BatterySaverController(
     }
 
     private fun suppressBatterySaverDarkTheme() {
-        if (DeviceControlStore.batterySaverConstants(context) != null) return
         if (systemDarkThemeAlwaysOn()) return
 
-        val original = DeviceControlController.batterySaverConstants().getOrElse {
+        val current = DeviceControlController.batterySaverConstants().getOrElse {
             Log.w(TAG, "Battery Saver policy unreadable; dark theme left to Android", it)
             return
         }
-        if (BatterySaverConstants.isNightModeDisabled(original)) return
+        val owned = DeviceControlStore.batterySaverConstants(context)
+        val original = if (owned != null) owned.previous else current
+        if (owned == null && BatterySaverConstants.isNightModeDisabled(original)) return
         val updated = BatterySaverConstants.withNightModeDisabled(original)
         if (updated == null) {
             Log.w(TAG, "Battery Saver policy has an unusual value; left untouched")
             return
         }
+        if (current == updated) return
+        if (owned != null && current != original) {
+            // Another app changed the policy since SleepManager recorded it;
+            // that value is now the user's, so stop owning it.
+            DeviceControlStore.clearBatterySaverConstantsOwnership(context)
+            Log.i(TAG, "Battery Saver policy changed by another app; ownership released")
+            return
+        }
 
         // Persist the original first, so a crash can still restore it.
-        DeviceControlStore.takeBatterySaverConstantsOwnership(context, original)
-        if (DeviceControlController.setBatterySaverConstants(updated)) {
-            Log.i(TAG, "Battery Saver dark theme disabled for sleep")
-            DiagnosticsStateStore.recordEvent(
-                context,
-                "Sleep → Battery Saver dark theme disabled"
-            )
-        } else {
-            DeviceControlStore.clearBatterySaverConstantsOwnership(context)
-            DiagnosticsStateStore.recordEvent(
-                context,
-                "Sleep → Battery Saver dark theme unchanged"
-            )
+        if (owned == null) {
+            DeviceControlStore.takeBatterySaverConstantsOwnership(context, original)
+        }
+        when (DeviceControlController.setBatterySaverConstants(updated)) {
+            DeviceControlController.PolicyWriteResult.APPLIED -> {
+                Log.i(TAG, "Battery Saver dark theme disabled for sleep")
+                DiagnosticsStateStore.recordEvent(
+                    context,
+                    "Sleep → Battery Saver dark theme disabled"
+                )
+            }
+
+            DeviceControlController.PolicyWriteResult.NOT_APPLIED -> {
+                DeviceControlStore.clearBatterySaverConstantsOwnership(context)
+                DiagnosticsStateStore.recordEvent(
+                    context,
+                    "Sleep → Battery Saver dark theme unchanged"
+                )
+            }
+
+            // The write may have landed: keep the original so restore can
+            // still put it back.
+            DeviceControlController.PolicyWriteResult.UNKNOWN ->
+                Log.w(TAG, "Battery Saver policy write unverified; original kept for restore")
         }
     }
 
-    /** Puts back the user's original Battery Saver policy, if SleepManager changed it. */
-    fun restoreDarkThemeSetting(reason: String) {
-        val owned = DeviceControlStore.batterySaverConstants(context) ?: return
-        if (DeviceControlController.setBatterySaverConstants(owned.previous)) {
+    /**
+     * Puts back the user's original Battery Saver policy, if SleepManager
+     * changed it. True when nothing is left to restore.
+     */
+    fun restoreDarkThemeSetting(reason: String): Boolean {
+        val owned = DeviceControlStore.batterySaverConstants(context) ?: return true
+        val current = DeviceControlController.batterySaverConstants().getOrElse {
+            Log.w(TAG, "Battery Saver policy unreadable after $reason", it)
+            markPolicyRestorePending(reason)
+            return false
+        }
+        if (current != BatterySaverConstants.withNightModeDisabled(owned.previous)) {
+            // Already the original, or changed by another app since: either
+            // way it is no longer SleepManager's value to put back.
+            DeviceControlStore.clearBatterySaverConstantsOwnership(context)
+            return true
+        }
+        if (
+            DeviceControlController.setBatterySaverConstants(owned.previous) ==
+            DeviceControlController.PolicyWriteResult.APPLIED
+        ) {
             DeviceControlStore.clearBatterySaverConstantsOwnership(context)
             Log.i(TAG, "Battery Saver policy restored after $reason")
-        } else {
-            Log.w(TAG, "Battery Saver policy restore failed after $reason")
-            DiagnosticsStateStore.recordEvent(
-                context,
-                "$reason → Battery Saver policy restore pending"
-            )
+            return true
         }
+        markPolicyRestorePending(reason)
+        return false
+    }
+
+    private fun markPolicyRestorePending(reason: String) {
+        Log.w(TAG, "Battery Saver policy restore failed after $reason")
+        SleepCycleStore.markRestoreProblem(
+            context,
+            "Battery Saver theme setting restore is still pending."
+        )
+        DiagnosticsStateStore.recordEvent(
+            context,
+            "$reason → Battery Saver policy restore pending"
+        )
     }
 
     private fun systemDarkThemeAlwaysOn(): Boolean =

@@ -128,16 +128,18 @@ object BehaviorHistoryChartBuilder {
             standbyMs = activity
                 .filter { it.session.state == BehaviorState.STANDBY }
                 .sumOf { it.span.durationMs },
-            averageStandbyDrainPerHour = averageStandbyDrain(activity, mergedPower)
+            averageStandbyDrainPerHour = averageStandbyDrain(activity)
         )
     }
 
     private const val MIN_DRAIN_PERIOD_MS = 10L * 60 * 1000
 
-    private fun averageStandbyDrain(
-        activity: List<HistoryActivitySpan>,
-        power: List<HistorySpan>
-    ): Double? {
+    /**
+     * Whole-session drain, so power is judged on the whole session too: the
+     * power track is clipped to the window and would miss charging before it.
+     * Unknown power never counts as on battery.
+     */
+    private fun averageStandbyDrain(activity: List<HistoryActivitySpan>): Double? {
         var dropped = 0.0
         var hours = 0.0
         activity.forEach { item ->
@@ -145,7 +147,7 @@ object BehaviorHistoryChartBuilder {
             if (session.state != BehaviorState.STANDBY) return@forEach
             val duration = session.endedAt - session.startedAt
             if (duration < MIN_DRAIN_PERIOD_MS) return@forEach
-            if (power.any { overlapMs(it, item.span) > 0 }) return@forEach
+            if (!session.onBatteryThroughout) return@forEach
             val start = session.startBattery?.displayPercent() ?: return@forEach
             val end = session.endBattery?.displayPercent() ?: return@forEach
             dropped += (start - end).coerceAtLeast(0.0)

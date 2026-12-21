@@ -31,6 +31,9 @@ This Darkaxt fork release merges upstream **SleepManager 0.9.0** (battery histor
 - **Tailscale / TailDNS / TailD handling is unchanged.** Upstream moved Tailscale verification into its own class; the fork's behaviour moved with it: when several clients are installed, SleepManager disconnects them in order and reconnects only the one whose disconnect actually brought the tunnel down.
 - **Each sleep step keeps its own wake lock**, including the Syncthing check and Tailscale verification in their new classes.
 - **The Battery Saver theme setting is retried after you disable SleepManager**, like the rest of Battery Saver, if it could not be put back at that moment.
+- **Closed-lid restarts stay asleep:** after the service restarts with the lid closed, SleepManager reads the lid switch before deciding whether this is a real wake.
+- **Disable is final:** a lid check still running when you disable SleepManager no longer changes Charging Separation afterwards, and enabling SleepManager again during a pending restore keeps it running.
+- **Battery history drain** ignores standby sessions that were partly charging, even when the charging part is outside the visible range.
 - BasicSync, Key Mapper and JamesDSP stay removed (since 0.8.0.14).
 
 ## Contributors
