@@ -29,12 +29,12 @@ object DeviceControlStore {
             previous = prefs(context).getBoolean(KEY_BATTERY_SAVER_PREVIOUS, false)
         )
 
-    fun takeBatterySaverOwnership(context: Context, previous: Boolean) {
+    /** False when the claim could not be written to disk. */
+    fun takeBatterySaverOwnership(context: Context, previous: Boolean): Boolean =
         prefs(context).edit()
             .putBoolean(KEY_BATTERY_SAVER_OWNED, true)
             .putBoolean(KEY_BATTERY_SAVER_PREVIOUS, previous)
             .commit()
-    }
 
     fun clearBatterySaverOwnership(context: Context) {
         prefs(context).edit()
@@ -53,7 +53,8 @@ object DeviceControlStore {
             null
         }
 
-    fun takeBatterySaverConstantsOwnership(context: Context, previous: String?) {
+    /** False when the claim could not be written to disk. */
+    fun takeBatterySaverConstantsOwnership(context: Context, previous: String?): Boolean =
         prefs(context).edit()
             .putBoolean(KEY_BATTERY_SAVER_CONSTANTS_OWNED, true)
             .apply {
@@ -64,7 +65,6 @@ object DeviceControlStore {
                 }
             }
             .commit()
-    }
 
     fun clearBatterySaverConstantsOwnership(context: Context) {
         prefs(context).edit()

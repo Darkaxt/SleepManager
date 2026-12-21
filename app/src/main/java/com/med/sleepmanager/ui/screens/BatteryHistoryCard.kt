@@ -667,7 +667,15 @@ private fun HistorySelectionDetails(
 
     val startPercent = session.startBattery?.let { it.precisePercent ?: it.percent?.toDouble() }
     val endPercent = session.endBattery?.let { it.precisePercent ?: it.percent?.toDouble() }
-    val powerSummary = chart.powerDuring(HistorySpan(session.startedAt, session.endedAt))
+    // The whole session, like its battery endpoints: the chart's power track
+    // is clipped to the visible window.
+    val sessionPower = session.observations.map { it.context.externalPowerConnected }
+    val powerSummary = when {
+        sessionPower.isNotEmpty() && sessionPower.all { it == true } ->
+            BehaviorHistoryChart.PowerSummary.CHARGING
+        sessionPower.any { it == true } -> BehaviorHistoryChart.PowerSummary.PARTLY_CHARGING
+        else -> BehaviorHistoryChart.PowerSummary.ON_BATTERY
+    }
 
     val battery = when {
         startPercent != null && endPercent != null -> stringResource(
@@ -684,7 +692,7 @@ private fun HistorySelectionDetails(
         )
         else -> null
     }
-    val drain = standbyDrain(session, startPercent, endPercent)?.let { (drop, perHour) ->
+    val drain = standbyDrain(session)?.let { (drop, perHour) ->
         val rate = stringResource(R.string.stats_percent_per_hour_value, formatPercentTwoDecimals(perHour))
         if (drop < 0.05) {
             stringResource(R.string.history_drain_value_none, rate)
@@ -731,17 +739,13 @@ private fun HistorySelectionDetails(
  * Battery used during an on-battery standby of at least 10 minutes. Power is
  * judged on the whole session, like the endpoints, not on the visible window.
  */
-private fun standbyDrain(
-    session: BehaviorSession,
-    startPercent: Double?,
-    endPercent: Double?
-): Pair<Double, Double>? {
+private fun standbyDrain(session: BehaviorSession): Pair<Double, Double>? {
     if (session.state != BehaviorState.STANDBY) return null
     if (!session.onBatteryThroughout) return null
-    if (startPercent == null || endPercent == null) return null
+    val change = session.batteryChangePercent ?: return null
     val hours = (session.endedAt - session.startedAt) / 3_600_000.0
     if (hours < 10.0 / 60) return null
-    val drop = (startPercent - endPercent).coerceAtLeast(0.0)
+    val drop = (-change).coerceAtLeast(0.0)
     return drop to drop / hours
 }
 

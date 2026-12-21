@@ -1116,6 +1116,7 @@ class SleepManagerService : Service() {
             return START_NOT_STICKY
         }
 
+        if (disableRestoreState.isRequested) retireDisableRestoreForEnable()
         DisableRestoreRetryScheduler.cancel(this)
 
         if (!receiverRegistered) registerScreenReceiver()
@@ -1364,6 +1365,25 @@ class SleepManagerService : Service() {
         disableRestoreState.markInitializationComplete()
         SleepCycleStore.completeIfRestored(this)
         finishDisableRestoreIfRequested()
+    }
+
+    /**
+     * Enabled again while a disable round waits (network, Helper or a
+     * device-control retry): end that round's transient work so enabled
+     * handling owns the service again. Persisted ownership and pending
+     * restore records stay; the normal wake path restores them.
+     */
+    private fun retireDisableRestoreForEnable() {
+        Log.i(TAG, "Enabled during a disable restore; ending its round")
+        cancelNetworkReadyWait()
+        handler.removeCallbacks(ownedDeviceControlRestoreRunnable)
+        handler.removeCallbacks(helperRestoreRetryRunnable)
+        helperRestoreRetryState.clear()
+        deviceControlRestoreRetryState.clearPending()
+        helperNetworkRestoreHandoffState.clear()
+        disableRestoreState.complete()
+        disableRestoreState.clearTransientFlags()
+        DiagnosticsStateStore.recordEvent(this, "Enable → disable restore ended")
     }
 
     private fun finishDisableRestoreIfRequested(forceStop: Boolean = false) {

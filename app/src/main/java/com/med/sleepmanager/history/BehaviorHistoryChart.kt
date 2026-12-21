@@ -148,9 +148,9 @@ object BehaviorHistoryChartBuilder {
             val duration = session.endedAt - session.startedAt
             if (duration < MIN_DRAIN_PERIOD_MS) return@forEach
             if (!session.onBatteryThroughout) return@forEach
-            val start = session.startBattery?.displayPercent() ?: return@forEach
-            val end = session.endBattery?.displayPercent() ?: return@forEach
-            dropped += (start - end).coerceAtLeast(0.0)
+            // Compatible counters only; mixed precise/whole readings fall back.
+            val change = session.batteryChangePercent ?: return@forEach
+            dropped += (-change).coerceAtLeast(0.0)
             hours += duration / 3_600_000.0
         }
         return if (hours > 0) dropped / hours else null

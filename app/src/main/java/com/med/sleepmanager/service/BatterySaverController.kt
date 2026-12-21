@@ -113,10 +113,11 @@ internal class BatterySaverController(
 
         // Persist ownership before the privileged call. If the process dies
         // immediately after the toggle, wake recovery still knows what to undo.
-        DeviceControlStore.takeBatterySaverOwnership(
-            context,
-            previous = false
-        )
+        if (!DeviceControlStore.takeBatterySaverOwnership(context, previous = false)) {
+            DeviceControlStore.clearBatterySaverOwnership(context)
+            Log.w(TAG, "Battery Saver ownership could not be saved; left unchanged")
+            return
+        }
 
         if (enableBatterySaverWithoutDarkTheme()) {
             Log.i(TAG, "Battery Saver enabled for sleep")
@@ -125,7 +126,8 @@ internal class BatterySaverController(
                 "Sleep → Battery Saver enabled"
             )
         } else {
-            DeviceControlStore.clearBatterySaverOwnership(context)
+            // Unconfirmed, not proven unchanged: the switch may be on. Keep
+            // ownership; restore clears it when the state is still previous.
             Log.w(TAG, "Unable to enable Battery Saver for sleep")
             DiagnosticsStateStore.recordEvent(
                 context,
@@ -174,10 +176,11 @@ internal class BatterySaverController(
             }
 
             BatterySaverPowerEventDecision.ENABLE_SLEEP_STATE -> {
-                DeviceControlStore.takeBatterySaverOwnership(
-                    context,
-                    previous = current
-                )
+                if (!DeviceControlStore.takeBatterySaverOwnership(context, previous = current)) {
+                    DeviceControlStore.clearBatterySaverOwnership(context)
+                    Log.w(TAG, "Battery Saver ownership could not be saved; left unchanged")
+                    return
+                }
                 if (enableBatterySaverWithoutDarkTheme()) {
                     DeviceControlStore.setBatterySaverDeferredForExternalPower(
                         context,
@@ -192,7 +195,7 @@ internal class BatterySaverController(
                         "Sleep power disconnected → Battery Saver enabled"
                     )
                 } else {
-                    DeviceControlStore.clearBatterySaverOwnership(context)
+                    // Kept for restore to reconcile, as in applyForSleep.
                     Log.w(
                         TAG,
                         "Unable to enable Battery Saver after external power disconnect"
@@ -322,9 +325,15 @@ internal class BatterySaverController(
             return
         }
 
-        // Persist the original first, so a crash can still restore it.
-        if (owned == null) {
-            DeviceControlStore.takeBatterySaverConstantsOwnership(context, original)
+        // Persist the original first, so a crash can still restore it. No
+        // durable record, no write.
+        if (
+            owned == null &&
+            !DeviceControlStore.takeBatterySaverConstantsOwnership(context, original)
+        ) {
+            DeviceControlStore.clearBatterySaverConstantsOwnership(context)
+            Log.w(TAG, "Battery Saver policy original could not be saved; left untouched")
+            return
         }
         when (DeviceControlController.setBatterySaverConstants(updated)) {
             DeviceControlController.PolicyWriteResult.APPLIED -> {

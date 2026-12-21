@@ -153,10 +153,22 @@ object DeviceControlController {
         return actual == enabled
     }
 
-    /** Current `battery_saver_constants`, or null when unset. Failure = unreadable. */
+    /**
+     * Current `battery_saver_constants`, or null when unset (`settings`
+     * prints the literal "null"). No or blank output is a failure, never
+     * "unset", so a lost answer cannot pass for the original value.
+     */
     fun batterySaverConstants(): Result<String?> =
-        executePrivileged("settings get global battery_saver_constants")
-            .map { value -> value?.trim()?.takeUnless { it.isEmpty() || it == "null" } }
+        executePrivileged(
+            "settings get global battery_saver_constants",
+            keepNullSentinel = true
+        ).mapCatching { output ->
+            when (val value = output?.trim()) {
+                null, "" -> throw IllegalStateException("No Battery Saver policy output")
+                "null" -> null
+                else -> value
+            }
+        }
 
     /** Outcome of a `battery_saver_constants` write, judged by reading it back. */
     enum class PolicyWriteResult { APPLIED, NOT_APPLIED, UNKNOWN }
@@ -260,7 +272,10 @@ object DeviceControlController {
             getService.invoke(null, PSERVER_SERVICE) as? IBinder
         }.getOrNull()
 
-    internal fun executePrivileged(command: String): Result<String?> {
+    internal fun executePrivileged(
+        command: String,
+        keepNullSentinel: Boolean = false
+    ): Result<String?> {
         val binder =
             findPServerBinder()
                 ?: return Result.failure(
@@ -281,7 +296,7 @@ object DeviceControlController {
                 reply.createByteArray()
                     ?.toString(Charset.defaultCharset())
                     ?.trim()
-                    ?.takeUnless { it == "null" }
+                    ?.takeUnless { !keepNullSentinel && it == "null" }
             Result.success(output)
         } catch (t: Throwable) {
             Result.failure(t)
