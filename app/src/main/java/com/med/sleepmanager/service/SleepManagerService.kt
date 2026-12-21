@@ -1383,6 +1383,10 @@ class SleepManagerService : Service() {
         helperNetworkRestoreHandoffState.clear()
         disableRestoreState.complete()
         disableRestoreState.clearTransientFlags()
+        // The cancelled round may have been the only pending restore trigger
+        // (e.g. a network wait for a reconnect): replay the current screen
+        // state once, after lid initialization, through the enabled path.
+        initialScreenStateApplied = false
         DiagnosticsStateStore.recordEvent(this, "Enable → disable restore ended")
     }
 
