@@ -1,3 +1,21 @@
+## December 21 upstream 0.9.0 synchronization
+
+Exact upstream 6b1d3687d983f44485a99ccbc5fafbdd92829d5a (0.9.0: battery history,
+Home performance split, R8 release builds, Battery Saver dark-theme fix and the
+SleepManagerService split into BatterySaverController, ChargingSeparationController,
+SyncthingPreSleepProber and TailscaleVerifier) is merged with history intact.
+Battery Saver, Charging Separation and the Syncthing probe were unchanged in the
+fork, so their extracted classes are taken as is; the probe and Tailscale
+verification keep the fork's per-step SleepTransitionHold wake locks through
+lambdas. TailscaleVerifier carries the fork's TailscaleTransactionToken package
+targets, the next-disconnect-candidate step and the owner-only CONNECT.
+BasicSyncWakeRestorer and every BasicSync/Key Mapper/JamesDSP field in the new
+HomeEnvironment/HomeScreen are dropped. The BATTERY_SAVER restore participant is
+also pending while the battery_saver_constants ownership is held, so the disable
+retry re-runs the policy restore. Behavior history starts before service recovery
+(CREATE_ENABLED), as upstream orders it. Main 0.9.0.1/code 586, unchanged Helper
+1.1.7.2/code 1123, fork signing pin retained. No device verification is claimed.
+
 ## November 28 upstream 0.8.1 synchronization
 
 Exact upstream cc83e5f9fd69681bd18a9b48e4558f114d899921 (0.8.1, RAOfflineProxy

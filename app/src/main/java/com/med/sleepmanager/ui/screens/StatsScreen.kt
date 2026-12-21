@@ -108,6 +108,8 @@ internal fun BatteryStatsPage(
             )
         }
 
+        BatteryHistoryCard()
+
         StatsCard(title = stringResource(R.string.stats_sleep_efficiency)) {
             StatsGrid(
                 metrics = listOf(
@@ -241,10 +243,11 @@ internal fun BatteryStatsPage(
 @Composable
 internal fun StatsCard(
     title: String,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow

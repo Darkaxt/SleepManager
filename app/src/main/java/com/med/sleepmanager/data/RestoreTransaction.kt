@@ -244,7 +244,12 @@ object RestoreParticipants {
                 RecoveryStep(RecoveryEvent.CREATE_ENABLED, RecoveryBehaviour.RESTORE_OR_REAPPLY),
                 replayScreenState
             ),
-            pending = { context, _ -> DeviceControlStore.batterySaver(context).owned },
+            // Also pending while the sleep-time Battery Saver policy change
+            // (enable_night_mode=false) is still to be put back.
+            pending = { context, _ ->
+                DeviceControlStore.batterySaver(context).owned ||
+                    DeviceControlStore.batterySaverConstants(context) != null
+            },
             forget = null
         ),
         RestoreParticipant(

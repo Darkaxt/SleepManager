@@ -17,7 +17,6 @@ import com.med.sleepmanager.integration.HelperController
 import com.med.sleepmanager.service.SleepManagerService
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -54,15 +53,6 @@ class HelperVersionCompatibilityTest {
     }
 
     @Test
-    fun legacyHelper111_realRoundTripWithoutCycleId_isAcceptedByMain() {
-        assertEquals(
-            InstrumentationRegistry.getArguments().getString("expectedStableHelperVersion", "1.1.1"),
-            helperVersionName()
-        )
-        runRealRoundTrip(expectCycleId = false)
-    }
-
-    @Test
     fun currentHelper_realRoundTripEchoesCycleId_andCompletesMain() {
         val expectedVersion =
             InstrumentationRegistry.getArguments()
@@ -72,7 +62,7 @@ class HelperVersionCompatibilityTest {
             !expectedVersion.isNullOrBlank()
         )
         assertEquals(expectedVersion, helperVersionName())
-        runRealRoundTrip(expectCycleId = true)
+        runRealRoundTrip()
     }
 
     @Test
@@ -251,7 +241,7 @@ class HelperVersionCompatibilityTest {
         }
     }
 
-    private fun runRealRoundTrip(expectCycleId: Boolean) {
+    private fun runRealRoundTrip() {
         AppPreferences.setSetupComplete(context, true)
         AppPreferences.setEnabled(context, true)
         AppPreferences.setManageWifi(context, true)
@@ -293,7 +283,7 @@ class HelperVersionCompatibilityTest {
                 waitForActiveHelperCycle(
                     timeoutMs = 5_000L
                 )
-            assertCycleCorrelation(sleepResult, cycle.cycleId, expectCycleId)
+            assertCycleCorrelation(sleepResult, cycle.cycleId)
 
             setScreenInteractive(true)
 
@@ -308,7 +298,7 @@ class HelperVersionCompatibilityTest {
                     false
                 )
             )
-            assertCycleCorrelation(wakeResult, cycle.cycleId, expectCycleId)
+            assertCycleCorrelation(wakeResult, cycle.cycleId)
 
             assertTrue(
                 "Main did not accept the real Helper wake result",
@@ -325,18 +315,13 @@ class HelperVersionCompatibilityTest {
 
     private fun assertCycleCorrelation(
         result: Intent,
-        cycleId: Long,
-        expectCycleId: Boolean
+        cycleId: Long
     ) {
-        if (expectCycleId) {
-            assertTrue("Current Helper result did not include cycleId", result.hasExtra(HelperController.EXTRA_CYCLE_ID))
-            assertEquals(
-                cycleId,
-                result.getLongExtra(HelperController.EXTRA_CYCLE_ID, -1L)
-            )
-        } else {
-            assertFalse("Helper 1.1.1 unexpectedly returned cycleId", result.hasExtra(HelperController.EXTRA_CYCLE_ID))
-        }
+        assertTrue("Current Helper result did not include cycleId", result.hasExtra(HelperController.EXTRA_CYCLE_ID))
+        assertEquals(
+            cycleId,
+            result.getLongExtra(HelperController.EXTRA_CYCLE_ID, -1L)
+        )
     }
 
     private fun awaitPhaseForCycle(

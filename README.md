@@ -27,7 +27,7 @@ history and attribution remain with [Baggio94/SleepManager](https://github.com/B
 - **App integrations.** Syncthing-Fork, BasicSync, RAOfflineProxy, Tailscale / TailDNS, JamesDSP and Key Mapper.
 - **Save synchronization.** Sync saves and save states before sleep, after wake or periodically while sleeping with supported providers.
 - **Clamshell protection.** Prevent accidental closed-lid wakes and manage dock and charging behavior on compatible devices.
-- **Battery statistics.** Track standby drain, deep sleep, battery health and estimated standby time.
+- **Battery statistics.** Track standby drain, deep sleep, battery health and estimated standby time, with a 7-day battery and activity history.
 - **Advanced conditions.** Customize sleep behavior with delays, battery thresholds and schedules.
 - **Activity and diagnostics.** See what happened during sleep and wake, and copy logs for troubleshooting.
 - **Built-in updates.** Download and install verified SleepManager and Helper updates.
@@ -50,7 +50,7 @@ Recent compatible AYN and Retroid handhelds do not require the Helper.
 The [Wiki](https://github.com/Baggio94/SleepManager/wiki) covers installation, device-specific recommendations, system controls, integrations, advanced settings and troubleshooting.
 
 - [Quick Start](https://github.com/Baggio94/SleepManager/wiki/Quick-Start) · [Your Handheld](https://github.com/Baggio94/SleepManager/wiki/Your-Handheld)
-- [App Integrations](https://github.com/Baggio94/SleepManager/wiki/App-Integrations) · [Advanced Sync Behavior](https://github.com/Baggio94/SleepManager/wiki/Advanced-Sync-Behavior)
+- [App Integrations](https://github.com/Baggio94/SleepManager/wiki#app-integrations) · [Advanced Sync Behavior](https://github.com/Baggio94/SleepManager/wiki/Advanced-Sync-Behavior)
 - [Troubleshooting & FAQ](https://github.com/Baggio94/SleepManager/wiki/Troubleshooting-and-FAQ) · [Reporting an Issue](https://github.com/Baggio94/SleepManager/wiki/Reporting-an-Issue)
 - [Changelog](CHANGELOG.md) · [Release Notes](RELEASE_NOTES.md)
 

@@ -44,6 +44,14 @@ collect_diagnostics() {
   adb_target shell dumpsys activity services com.med.sleepmanager     > "$REPORT_DIR/services.txt" 2>/dev/null || true
   adb_target shell dumpsys package com.med.sleepmanager     > "$REPORT_DIR/main-package.txt" 2>/dev/null || true
   adb_target shell dumpsys package com.med.sleepmanager.helper     > "$REPORT_DIR/helper-package.txt" 2>/dev/null || true
+  # Screenshots written by BatteryHistoryUiTest into the debug app's files.
+  mkdir -p "$REPORT_DIR/screenshots"
+  shots=$(adb_target exec-out run-as com.med.sleepmanager ls files/history-screenshots 2>/dev/null | tr -d '\r')
+  for shot in $shots; do
+    adb_target exec-out run-as com.med.sleepmanager \
+      cat "files/history-screenshots/$shot" > "$REPORT_DIR/screenshots/$shot" 2>/dev/null || true
+    [ -s "$REPORT_DIR/screenshots/$shot" ] || rm -f "$REPORT_DIR/screenshots/$shot"
+  done
 }
 
 if [ ! -x "$ADB_BIN" ]; then

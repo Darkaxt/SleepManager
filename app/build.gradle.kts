@@ -144,7 +144,16 @@ android {
         }
 
         getByName("release") {
-            isMinifyEnabled = false
+            // R8 optimizes the AndroidX/Compose libraries (dead code, debug
+            // source information, inlining), which is the single largest
+            // factor in Compose scrolling smoothness on release builds.
+            // proguard-rules.pro keeps every SleepManager class as-is and
+            // disables renaming, so app behavior and diagnostics are unchanged.
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             if (hasStableSigning) {
                 signingConfig = signingConfigs.getByName("stable")
             }
@@ -174,6 +183,10 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.core:core:1.17.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
+    // Installs the baseline profiles shipped inside Compose/AndroidX at
+    // install time. Without it, sideloaded APKs (GitHub, Obtainium) run the
+    // UI interpreted/JIT-compiled for days, which is visibly janky.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     implementation("androidx.compose.ui:ui:1.11.4")
     implementation("androidx.compose.ui:ui-tooling-preview:1.11.4")

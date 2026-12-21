@@ -119,7 +119,9 @@ class RegressionTest {
         )
 
         val list = composeRule.onNodeWithTag("main_list")
-        list.performScrollToNode(hasText("Grace period"))
+        // Scroll to the button itself: Home is a plain scrolling Column, so
+        // performScrollToNode only scrolls until the matched node is visible.
+        list.performScrollToNode(hasTestTag("grace_option_5000"))
 
         composeRule.onNodeWithText("5 s")
             .performClick()
@@ -172,7 +174,7 @@ class RegressionTest {
             AppPreferences.manageBluetooth(targetContext)
         }
 
-        list.performScrollToNode(hasText("Grace period"))
+        list.performScrollToNode(hasTestTag("grace_option_10000"))
         composeRule.onNodeWithText("10 s")
             .performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
@@ -238,7 +240,7 @@ class RegressionTest {
         // Custom Delay moved from Advanced to the Home Grace Period dialog.
         openSection("Home", "SleepManager")
         composeRule.onNodeWithTag("main_list")
-            .performScrollToNode(hasText("Grace period"))
+            .performScrollToNode(hasTestTag("grace_option_custom"))
         composeRule.onNodeWithTag("grace_option_custom").performClick()
         composeRule.onNodeWithTag("custom_delay_option_300000").performClick()
         composeRule.onNodeWithText("Done").performClick()

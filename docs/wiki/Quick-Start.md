@@ -24,4 +24,4 @@ Depending on the features you use, Android may ask for additional permissions. S
 
 - [Your Handheld](https://github.com/Baggio94/SleepManager/wiki/Your-Handheld)
 - [Permissions & Background Reliability](https://github.com/Baggio94/SleepManager/wiki/Permissions-and-Background-Reliability)
-- [App Integrations](https://github.com/Baggio94/SleepManager/wiki/App-Integrations)
+- [App Integrations](https://github.com/Baggio94/SleepManager/wiki#app-integrations)

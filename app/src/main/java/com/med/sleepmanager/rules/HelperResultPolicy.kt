@@ -2,15 +2,16 @@ package com.med.sleepmanager.rules
 
 enum class HelperResultCorrelation {
     CURRENT,
-    LEGACY_UNCORRELATED,
+    UNCORRELATED,
     STALE
 }
 
 object HelperResultPolicy {
     /**
-     * Helper 1.1.1 and older do not echo cycleId in ACTION_RESULT.
-     * Keep those results temporarily compatible while allowing newer Helpers
-     * to be strictly correlated with the active SleepCycleStore transaction.
+     * Results that echo a cycleId must match the active SleepCycleStore
+     * transaction. A cycleId of 0 is still sent by the current Helper when it
+     * has no stored cycle (state queries, maintenance Wi-Fi), so it is
+     * accepted, but only while a cycle is active.
      */
     fun correlate(
         resultCycleId: Long,
@@ -22,7 +23,7 @@ object HelperResultPolicy {
         }
 
         if (resultCycleId == 0L) {
-            return HelperResultCorrelation.LEGACY_UNCORRELATED
+            return HelperResultCorrelation.UNCORRELATED
         }
 
         return if (resultCycleId == currentCycleId) {

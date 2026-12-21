@@ -2,9 +2,6 @@ package com.med.sleepmanager.ui.screens
 
 import android.content.Context
 import android.os.Build
-import android.provider.Settings
-import android.view.View
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,17 +12,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -40,7 +31,6 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -61,35 +51,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.med.sleepmanager.data.AppPreferences
-import com.med.sleepmanager.data.DiagnosticsStateStore
 import com.med.sleepmanager.data.BatterySleepStore
-import com.med.sleepmanager.data.PendingRestoreState
 import com.med.sleepmanager.data.SleepCycleStore
-import com.med.sleepmanager.device.DeviceControlController
-import com.med.sleepmanager.device.RadioController
-import com.med.sleepmanager.integration.RaOfflineProxyController
-import com.med.sleepmanager.integration.raofflineproxy.RaOfflineProxyQueueState
 import com.med.sleepmanager.integration.connector.SyncthingConnector
-import com.med.sleepmanager.integration.HelperController
 import com.med.sleepmanager.integration.SyncthingController
-import com.med.sleepmanager.integration.TailscaleController
-import com.med.sleepmanager.protection.LidMonitor
-import com.med.sleepmanager.protection.PmicPowerButtonMonitor
 import com.med.sleepmanager.R
-import com.med.sleepmanager.service.SleepManagerService
 import com.med.sleepmanager.ui.AppSection
-import com.med.sleepmanager.ui.components.BehaviorCard
-import com.med.sleepmanager.ui.components.ClamshellOptionsCard
-import com.med.sleepmanager.ui.components.CompactIntegrationRow
-import com.med.sleepmanager.ui.components.CompactSupportedAppRow
 import com.med.sleepmanager.ui.components.CompactSideRail
-import com.med.sleepmanager.ui.components.OnboardingCard
-import com.med.sleepmanager.ui.components.SectionTitle
-import com.med.sleepmanager.ui.components.SettingRow
-import com.med.sleepmanager.ui.components.SettingsCard
-import com.med.sleepmanager.ui.components.StatusCard
 import com.med.sleepmanager.ui.components.SyncthingTargetDialog
-import com.med.sleepmanager.ui.components.UpdateAvailableCard
 import com.med.sleepmanager.ui.feedbackClick
 import com.med.sleepmanager.ui.iconRes
 import com.med.sleepmanager.ui.labelRes
@@ -97,21 +66,11 @@ import com.med.sleepmanager.ui.subtitleRes
 import com.med.sleepmanager.ui.titleRes
 import com.med.sleepmanager.update.UpdateChecker
 import com.med.sleepmanager.update.UpdateCheckScheduler
-import com.med.sleepmanager.update.UpdateNotifier
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.med.sleepmanager.ui.feedbackChange
+import com.med.sleepmanager.ui.state.HomeEnvironment
 import com.med.sleepmanager.ui.state.SleepManagerUiState
-
-private class IntegrationUiRow(
-    val installed: Boolean,
-    val icon: Int,
-    val title: String,
-    val preserveIconColors: Boolean = false,
-    val content: @Composable () -> Unit
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
     @Composable
@@ -143,7 +102,6 @@ private class IntegrationUiRow(
         onAutomaticUpdateChecksChange: (Boolean) -> Unit,
         onFinishSetupRequested: () -> Unit,
         onFinishAppRequested: () -> Unit,
-        onClosedLidAdminActiveRequested: () -> Boolean,
         onClosedLidProtectionChangeRequested: (Boolean) -> Unit,
         onDockDisconnectSleepsChange: (Boolean) -> Unit,
         onClosedLidPowerSleepsChange: (Boolean) -> Unit,
@@ -164,8 +122,6 @@ private class IntegrationUiRow(
         onRestoreSyncthingRequested: () -> Unit,
         onUseSystemColorsChanged: (Boolean) -> Unit
     ) {
-        val refreshToken = uiState.activityRefreshToken
-        val metadataRefreshToken = uiState.metadataRefreshToken
         var showTargetDialog by remember { mutableStateOf(false) }
         var currentSection by rememberSaveable {
             mutableStateOf(
@@ -184,17 +140,21 @@ private class IntegrationUiRow(
         var aboutScrollRequestId by remember {
             mutableStateOf(if (openUpdatesOnLaunch) 1 else 0)
         }
-        val homeListState = rememberLazyListState()
-        val advancedListState = rememberLazyListState()
-        val statsListState = rememberLazyListState()
-        val activityListState = rememberLazyListState()
-        val aboutListState = rememberLazyListState()
-        val currentListState = when (currentSection) {
-            AppSection.HOME -> homeListState
-            AppSection.ADVANCED -> advancedListState
-            AppSection.STATS -> statsListState
-            AppSection.ACTIVITY_LOG -> activityListState
-            AppSection.ABOUT -> aboutListState
+        // Small, fixed sections: a plain scrolling Column composes once and
+        // then only moves pixels while scrolling. The previous LazyColumn
+        // disposed and recomposed whole cards each time they re-entered the
+        // viewport, which showed up as hitches when swiping Home.
+        val homeScrollState = rememberScrollState()
+        val advancedScrollState = rememberScrollState()
+        val statsScrollState = rememberScrollState()
+        val activityScrollState = rememberScrollState()
+        val aboutScrollState = rememberScrollState()
+        val currentScrollState = when (currentSection) {
+            AppSection.HOME -> homeScrollState
+            AppSection.ADVANCED -> advancedScrollState
+            AppSection.STATS -> statsScrollState
+            AppSection.ACTIVITY_LOG -> activityScrollState
+            AppSection.ABOUT -> aboutScrollState
         }
         val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
         val drawerScope = rememberCoroutineScope()
@@ -207,177 +167,35 @@ private class IntegrationUiRow(
 
         val compactLayout = LocalConfiguration.current.screenWidthDp < 600
 
-        val managerEnabled = uiState.managerEnabled
-        val wifiEnabled = uiState.manageWifiEnabled
-        val bluetoothEnabled = uiState.manageBluetoothEnabled
-        val batterySaverActionEnabled = uiState.manageBatterySaverEnabled
-        val chargingSeparationWithLidEnabled =
-            uiState.chargingSeparationWithLidEnabled
-        val syncthingEnabled = uiState.manageSyncthingEnabled
-        val tailscaleEnabled = uiState.manageTailscaleEnabled
-        val raOfflineProxyEnabled =
-            uiState.manageRaOfflineProxyEnabled
-        val closedLidProtectionEnabled = uiState.closedLidProtectionEnabled
-        val dockDisconnectSleeps = uiState.dockDisconnectSleeps
-        val closedLidPowerSleeps = uiState.closedLidPowerSleeps
-        val sleepGraceMs = uiState.sleepGraceMs
-        val customDelayEnabled = uiState.customDelayEnabled
-        val customDelayMs = uiState.customDelayMs
-        val batteryConditionEnabled = uiState.batteryConditionEnabled
-        val batteryBelowPercent = uiState.batteryBelowPercent
-        val notChargingOnly = uiState.notChargingOnly
-        val batterySaverMode = uiState.batterySaverMode
-        val scheduleEnabled = uiState.scheduleEnabled
-        val scheduleStartMinutes = uiState.scheduleStartMinutes
-        val scheduleEndMinutes = uiState.scheduleEndMinutes
-        val effectiveSleepDelayMs =
-            if (customDelayEnabled) customDelayMs else sleepGraceMs
-        val currentBatterySaverState = uiState.currentBatterySaverState
+        // While a finger or fling is moving the page, keep showing the values
+        // from when the gesture started; the 3-second live poll is applied as
+        // soon as scrolling settles, so no card recomposes mid-swipe.
+        val liveState = rememberHeldWhile(
+            value = uiState,
+            hold = currentScrollState.isScrollInProgress
+        )
+        val refreshToken = liveState.activityRefreshToken
 
-        val setupComplete = remember(refreshToken, metadataRefreshToken) {
-            AppPreferences.isSetupComplete(context)
-        }
+        // Normally provided by the live-refresh worker. The synchronous read
+        // only covers the very first frame, before that worker has answered.
+        val environment = liveState.homeEnvironment
+            ?: remember { HomeEnvironment.read(context) }
+        val batteryDashboard = liveState.liveBatteryDashboard
+            ?: remember { BatterySleepStore.dashboard(context) }
+        val batteryStats = liveState.liveBatteryStats
+            ?: remember { BatterySleepStore.stats(context) }
 
-        val directRadioControlAvailable = remember(refreshToken, metadataRefreshToken) {
-            RadioController.directAvailable()
-        }
-        val helperInstalled = remember(refreshToken, metadataRefreshToken) {
-            HelperController.isInstalled(context)
-        }
-        val radioBackendAvailable =
-            directRadioControlAvailable || helperInstalled
-        val helperBatteryUnrestricted =
-            remember(refreshToken, metadataRefreshToken) {
-                if (
-                    helperInstalled &&
-                    !directRadioControlAvailable
-                ) {
-                    HelperController.isBatteryUnrestricted(context)
-                } else {
-                    true
-                }
-            }
-        val helperWifiControlAccess =
-            remember(refreshToken, metadataRefreshToken) {
-                if (
-                    helperInstalled &&
-                    !directRadioControlAvailable
-                ) {
-                    HelperController.wifiControlAccess(context)
-                } else {
-                    null
-                }
-            }
-        val helperRadioReady =
-            helperInstalled && helperBatteryUnrestricted
-        val wifiControlReady =
-            directRadioControlAvailable ||
-                (
-                    helperRadioReady &&
-                        helperWifiControlAccess?.effectivelyAllowed != false
-                )
-        val bluetoothControlReady =
-            directRadioControlAvailable || helperRadioReady
-        val helperVersion = remember(refreshToken, metadataRefreshToken) {
-            runCatching {
-                context.packageManager.getPackageInfo(HelperController.PACKAGE, 0).versionName
-            }.getOrNull()
-        }
-        val targets = remember(refreshToken, metadataRefreshToken) {
-            SyncthingController.installedTargets(context)
-        }
-        val selectedTarget = remember(refreshToken, metadataRefreshToken) {
-            SyncthingController.selectedTarget(context)
-        }
-        val tailscaleInstalled = remember(refreshToken, metadataRefreshToken) {
-            TailscaleController.isInstalled(context)
-        }
-        val tailscaleVersion = remember(refreshToken, metadataRefreshToken) {
-            TailscaleController.versionName(context)
-        }
-        val raOfflineProxyInstalled = remember(refreshToken, metadataRefreshToken) {
-            RaOfflineProxyController.isInstalled(context)
-        }
-        val raOfflineProxyVersion = remember(refreshToken, metadataRefreshToken) {
-            RaOfflineProxyController.versionName(context)
-        }
-        val raOfflineProxyProviderAvailable =
-            remember(refreshToken, metadataRefreshToken) {
-                RaOfflineProxyController.providerAvailable(context)
-            }
-        val raOfflineProxyControlPermission =
-            remember(refreshToken, metadataRefreshToken) {
-                RaOfflineProxyController.hasControlPermission(context)
-            }
-        val raOfflineProxyRuntimePermissionSupported =
-            remember(refreshToken, metadataRefreshToken, raOfflineProxyControlPermission) {
-                !raOfflineProxyControlPermission &&
-                    RaOfflineProxyController.canRequestControlPermission(context)
-            }
-        val raOfflineProxyBatteryUnrestricted =
-            remember(refreshToken, metadataRefreshToken) {
-                RaOfflineProxyController.isBatteryUnrestricted(context)
-            }
-        val raOfflineProxyStatus =
-            uiState.currentRaOfflineProxyStatus
-        val raOfflineProxyStatusProbeComplete =
-            uiState.raOfflineProxyStatusProbeComplete
-        val raOfflineProxyApiCompatible =
-            RaOfflineProxyController.isSupportedApiVersion(
-                raOfflineProxyStatus?.version
-            )
-        val raOfflineProxyReady =
-            raOfflineProxyInstalled &&
-                raOfflineProxyProviderAvailable &&
-                raOfflineProxyControlPermission &&
-                raOfflineProxyBatteryUnrestricted &&
-                raOfflineProxyApiCompatible
-        val closedLidProtectionSupported = remember(refreshToken, metadataRefreshToken) {
-            LidMonitor.isSupported()
-        }
-        val expectedThorClamshell = remember {
-            Build.MODEL.contains("thor", ignoreCase = true) ||
-                (
-                    Build.MANUFACTURER.contains("ayn", ignoreCase = true) &&
-                        Build.DEVICE.contains("thor", ignoreCase = true)
-                )
-        }
-        val closedLidPowerSupported = remember(refreshToken, metadataRefreshToken) {
-            PmicPowerButtonMonitor.isSupported()
-        }
-        val deviceControlCapabilities =
-            uiState.currentDeviceControlCapabilities
+        val managerEnabled = liveState.managerEnabled
+        val syncthingEnabled = liveState.manageSyncthingEnabled
+        val targets = environment.syncthingTargets
+        val selectedTarget = environment.selectedSyncthingTarget
+        val directRadioControlAvailable = environment.directRadioAvailable
+        val deviceControlCapabilities = liveState.currentDeviceControlCapabilities
         val batterySaverControlSupported =
             deviceControlCapabilities?.batterySaverControl == true
         val chargingSeparationSupported =
-            closedLidProtectionSupported &&
+            environment.closedLidProtectionSupported &&
                 deviceControlCapabilities?.chargingSeparationControl == true
-        val backgroundReliability =
-            uiState.currentBackgroundReliability
-        val closedLidAdminActive = remember(refreshToken, metadataRefreshToken) {
-            onClosedLidAdminActiveRequested()
-        }
-        // Initial startup has a synchronous fallback; subsequent live
-        // battery data is calculated on the worker, not during a scroll frame.
-        val batteryDashboard = uiState.liveBatteryDashboard
-            ?: remember(refreshToken) { BatterySleepStore.dashboard(context) }
-        val batteryStats = uiState.liveBatteryStats
-            ?: remember(refreshToken) { BatterySleepStore.stats(context) }
-        val restoreProblem = remember(refreshToken, metadataRefreshToken) {
-            SleepCycleStore.restoreProblem(context)
-        }
-        val automaticUpdateChecks = uiState.automaticUpdateChecks
-        val availableUpdate = remember(refreshToken, metadataRefreshToken) {
-            UpdateChecker.cachedUpdate(context)
-        }
-        val cachedHelperUpdate = remember(refreshToken, metadataRefreshToken) {
-            UpdateChecker.cachedHelperUpdate(context)
-        }
-        val availableHelperUpdate =
-            cachedHelperUpdate.takeUnless { directRadioControlAvailable }
-        val updateNotificationsAllowed = remember(refreshToken, metadataRefreshToken) {
-            UpdateNotifier.notificationsAllowed(context)
-        }
 
         if (showTargetDialog) {
             SyncthingTargetDialog(
@@ -416,6 +234,10 @@ private class IntegrationUiRow(
 
         ModalNavigationDrawer(
             drawerState = drawerState,
+            // Open with the menu button; swipe only to close. Letting a
+            // closed drawer track horizontal drags from anywhere made it
+            // grab slightly diagonal swipes that were meant to scroll Home.
+            gesturesEnabled = drawerState.isOpen,
             drawerContent = {
                 ModalDrawerSheet(modifier = Modifier.width(300.dp)) {
                     Column(
@@ -585,832 +407,139 @@ private class IntegrationUiRow(
                     )
                 }
             ) { padding ->
-            LazyColumn(
-                state = currentListState,
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .testTag("main_list"),
-                contentPadding = PaddingValues(
-                    start = 18.dp,
-                    end = 18.dp,
-                    top = 8.dp,
-                    bottom = 32.dp
-                ),
+                    .testTag("main_list")
+                    .verticalScroll(currentScrollState)
+                    .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 when (currentSection) {
-                    AppSection.HOME -> {
-                item(key = "home_status") {
-                    StatusCard(
-                        enabled = managerEnabled,
-                        running = SleepManagerService.running,
-                        onToggle = {
-                            onManagerEnabledChange(!managerEnabled)
-                            onRefreshRequested()
-                        }
-                    )
-                }
-
-                if (availableUpdate != null || availableHelperUpdate != null) {
-                    item {
-                        UpdateAvailableCard(
-                            update = availableUpdate,
-                            helperUpdate = availableHelperUpdate,
-                            onUpdate = {
-                                navigateToAbout(AboutScrollTarget.UPDATES)
-                            },
-                            onReleaseNotes =
-                                (
-                                    availableUpdate?.releaseUrl
-                                        ?: availableHelperUpdate?.releaseUrl
-                                )?.let { url ->
-                                    { onOpenExternalUrlRequested(url) }
-                                }
-                        )
-                    }
-                }
-
-                if (!setupComplete) {
-                    item {
-                        OnboardingCard(
-                            syncthingTarget = selectedTarget,
-                            tailscaleInstalled = tailscaleInstalled,
-                            raOfflineProxyInstalled = raOfflineProxyInstalled
-                        )
-                    }
-                }
-
-                item {
-                    SectionTitle(
-                        title = stringResource(R.string.stats_battery),
-                        subtitle = stringResource(R.string.home_battery_description)
-                    )
-                }
-
-                item(key = "home_battery_dashboard") {
-                    BatteryDashboardCard(
+                    AppSection.HOME -> HomeContent(
+                        uiState = liveState,
+                        environment = environment,
                         dashboard = batteryDashboard,
-                        stats = batteryStats
+                        stats = batteryStats,
+                        batterySaverControlSupported = batterySaverControlSupported,
+                        chargingSeparationSupported = chargingSeparationSupported,
+                        context = context,
+                        onRefreshRequested = onRefreshRequested,
+                        onServiceRefreshRequested = onServiceRefreshRequested,
+                        onManagerEnabledChange = onManagerEnabledChange,
+                        onManageWifiChange = onManageWifiChange,
+                        onManageBluetoothChange = onManageBluetoothChange,
+                        onManageBatterySaverChange = onManageBatterySaverChange,
+                        onBatterySaverModeChange = onBatterySaverModeChange,
+                        onChargingSeparationWithLidChange = onChargingSeparationWithLidChange,
+                        onManageSyncthingChange = onManageSyncthingChange,
+                        onManageTailscaleChange = onManageTailscaleChange,
+                        onManageRaOfflineProxyChange = onManageRaOfflineProxyChange,
+                        onSleepGraceChange = onSleepGraceChange,
+                        onCustomDelayEnabledChange = onCustomDelayEnabledChange,
+                        onCustomDelayChange = onCustomDelayChange,
+                        onCanScheduleExactAlarmsRequested = onCanScheduleExactAlarmsRequested,
+                        onRequestExactAlarmAccessRequested = onRequestExactAlarmAccessRequested,
+                        onClosedLidProtectionChangeRequested = onClosedLidProtectionChangeRequested,
+                        onDockDisconnectSleepsChange = onDockDisconnectSleepsChange,
+                        onClosedLidPowerSleepsChange = onClosedLidPowerSleepsChange,
+                        onOpenExternalUrlRequested = onOpenExternalUrlRequested,
+                        onOpenHelperBatteryOptimizationRequested =
+                            onOpenHelperBatteryOptimizationRequested,
+                        onOpenHelperWifiControlSettingsRequested =
+                            onOpenHelperWifiControlSettingsRequested,
+                        onOpenRaOfflineProxySettingsRequested =
+                            onOpenRaOfflineProxySettingsRequested,
+                        onRequestRaOfflineProxyControlPermissionRequested =
+                            onRequestRaOfflineProxyControlPermissionRequested,
+                        onRestoreSyncthingRequested = onRestoreSyncthingRequested,
+                        onShowSyncthingTargetDialog = { showTargetDialog = true },
+                        onNavigateToAbout = { target -> navigateToAbout(target) },
+                        onFinishSetupRequested = onFinishSetupRequested,
+                        onFinishAppRequested = onFinishAppRequested
                     )
-                }
 
-                restoreProblem?.let { problem ->
-                    item {
-                        PendingRestoreCard(
-                            problem = problem,
-                            onForget = {
-                                PendingRestoreState.forgetSleepCycle(context)
-                                DiagnosticsStateStore.recordEvent(
-                                    context,
-                                    "Recovery → pending restore forgotten"
-                                )
-                                onRefreshRequested()
+                    AppSection.ADVANCED -> AdvancedSettingsPage(
+                        batteryConditionEnabled = liveState.batteryConditionEnabled,
+                        batteryBelowPercent = liveState.batteryBelowPercent,
+                        notChargingOnly = liveState.notChargingOnly,
+                        batterySaverMode = liveState.batterySaverMode,
+                        scheduleEnabled = liveState.scheduleEnabled,
+                        scheduleStartMinutes = liveState.scheduleStartMinutes,
+                        scheduleEndMinutes = liveState.scheduleEndMinutes,
+                        onBatteryConditionEnabledChange = onBatteryConditionEnabledChange,
+                        onBatteryBelowPercentChange = onBatteryBelowPercentChange,
+                        onNotChargingOnlyChange = onNotChargingOnlyChange,
+                        onBatterySaverModeChange = {
+                            onBatterySaverModeChange(it)
+                            if (it != AppPreferences.BATTERY_SAVER_IGNORE) {
+                                onManageBatterySaverChange(false)
                             }
-                        )
-                    }
-                }
-
-                item {
-                    SectionTitle(
-                        title = stringResource(R.string.home_system_controls),
-                        subtitle = stringResource(R.string.home_system_controls_description)
-                    )
-                }
-
-                item {
-                    SettingsCard(
-                        modifier = Modifier.testTag("system_controls_card")
-                    ) {
-                        SettingRow(
-                            icon = R.drawable.ic_wifi,
-                            title = stringResource(R.string.wifi),
-                            subtitle = stringResource(
-                                when {
-                                    wifiControlReady ->
-                                        R.string.home_radio_sleep_description
-                                    !radioBackendAvailable ->
-                                        R.string.home_helper_required
-                                    else ->
-                                        R.string.home_helper_setup_required
-                                }
-                            ),
-                            status = if (wifiControlReady) {
-                                uiState.currentWifiState?.let {
-                                    stringResource(
-                                        if (it) {
-                                            R.string.home_current_state_on
-                                        } else {
-                                            R.string.home_current_state_off
-                                        }
-                                    )
-                                } ?: stringResource(R.string.home_current_state_checking)
-                            } else {
-                                null
-                            },
-                            checked = wifiEnabled,
-                            enabled = wifiControlReady,
-                            onCheckedChange = {
-                                onManageWifiChange(it)
+                        },
+                        onScheduleEnabledChange = onScheduleEnabledChange,
+                        onPickScheduleStart = {
+                            onShowTimePickerRequested(liveState.scheduleStartMinutes) { value ->
+                                onScheduleStartMinutesChange(value)
                             }
-                        )
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 56.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-
-                        SettingRow(
-                            icon = R.drawable.ic_bluetooth,
-                            title = stringResource(R.string.bluetooth),
-                            subtitle = stringResource(
-                                when {
-                                    bluetoothControlReady ->
-                                        R.string.home_radio_sleep_description
-                                    !radioBackendAvailable ->
-                                        R.string.home_helper_required
-                                    else ->
-                                        R.string.home_helper_setup_required
-                                }
-                            ),
-                            status = if (bluetoothControlReady) {
-                                uiState.currentBluetoothState?.let {
-                                    stringResource(
-                                        if (it) {
-                                            R.string.home_current_state_on
-                                        } else {
-                                            R.string.home_current_state_off
-                                        }
-                                    )
-                                } ?: stringResource(R.string.home_current_state_checking)
-                            } else {
-                                null
-                            },
-                            checked = bluetoothEnabled,
-                            enabled = bluetoothControlReady,
-                            onCheckedChange = {
-                                onManageBluetoothChange(it)
+                        },
+                        onPickScheduleEnd = {
+                            onShowTimePickerRequested(liveState.scheduleEndMinutes) { value ->
+                                onScheduleEndMinutesChange(value)
                             }
-                        )
-
-                        if (batterySaverControlSupported) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 56.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
-
-                            SettingRow(
-                                icon = R.drawable.ic_battery,
-                                title = stringResource(R.string.battery_saver),
-                                subtitle = stringResource(
-                                    R.string.home_battery_saver_description
-                                ),
-                                status = stringResource(
-                                    if (currentBatterySaverState) {
-                                        R.string.home_current_state_on
-                                    } else {
-                                        R.string.home_current_state_off
-                                    }
-                                ),
-                                checked = batterySaverActionEnabled,
-                                enabled = true,
-                                onCheckedChange = {
-                                    onManageBatterySaverChange(it)
-                                    if (it) {
-                                        onBatterySaverModeChange(
-                                            AppPreferences.BATTERY_SAVER_IGNORE
-                                        )
-                                    }
-                                    onServiceRefreshRequested()
-                                }
-                            )
-                        }
-
-                    }
-                }
-
-                // Render only the warning that exists: empty animated items
-                // unnecessarily add layout work and spacing while scrolling.
-                if (!directRadioControlAvailable && !helperInstalled) {
-                    item(key = "home_helper_missing") {
-                        InfoCard(
-                            title = stringResource(R.string.home_helper_not_installed_title),
-                            text = stringResource(R.string.home_helper_not_installed_description),
-                            actionLabel = stringResource(R.string.install_helper),
-                            onAction = { navigateToAbout(AboutScrollTarget.HELPER) }
-                        )
-                    }
-                }
-
-                if (!directRadioControlAvailable &&
-                    helperInstalled &&
-                    !helperBatteryUnrestricted
-                ) {
-                    item(key = "home_helper_background") {
-                        InfoCard(
-                            title = stringResource(R.string.home_helper_background_title),
-                            text = stringResource(R.string.home_helper_background_description),
-                            actionLabel = stringResource(R.string.home_helper_background_action),
-                            onAction = onOpenHelperBatteryOptimizationRequested
-                        )
-                    }
-                }
-
-                if (!directRadioControlAvailable &&
-                    helperInstalled &&
-                    helperBatteryUnrestricted &&
-                    helperWifiControlAccess?.effectivelyAllowed == false
-                ) {
-                    item(key = "home_helper_wifi_access") {
-                        InfoCard(
-                            title = stringResource(R.string.home_helper_wifi_control_title),
-                            text = stringResource(R.string.home_helper_wifi_control_description),
-                            actionLabel = stringResource(R.string.home_helper_wifi_control_action),
-                            onAction = onOpenHelperWifiControlSettingsRequested
-                        )
-                    }
-                }
-
-                item {
-                    SectionTitle(
-                        title = stringResource(R.string.home_sleep_behavior),
-                        subtitle = stringResource(R.string.home_sleep_behavior_description)
-                    )
-                }
-
-                item(key = "home_grace_period") {
-                    SettingsCard {
-                        SleepGraceSelector(
-                            valueMs = sleepGraceMs,
-                            customDelayEnabled = customDelayEnabled,
-                            customDelayMs = customDelayMs,
-                            onChange = { value ->
-                                if (customDelayEnabled) onCustomDelayEnabledChange(false)
-                                onSleepGraceChange(value)
-                            },
-                            onCustomDelaySelected = { duration ->
-                                onCustomDelayChange(duration)
-                                if (!onCanScheduleExactAlarmsRequested()) {
-                                    onRequestExactAlarmAccessRequested()
-                                } else {
-                                    onCustomDelayEnabledChange(true)
-                                    onSleepGraceChange(0L)
-                                }
-                            }
-                        )
-                    }
-                }
-
-                if (closedLidProtectionSupported) {
-                    item {
-                        SectionTitle(
-                            title = stringResource(R.string.home_clamshell_options),
-                            subtitle = stringResource(
-                                R.string.home_clamshell_options_description
-                            )
-                        )
-                    }
-
-                    item {
-                        ClamshellOptionsCard(
-                            closedLidProtectionEnabled =
-                                closedLidProtectionEnabled && closedLidAdminActive,
-                            chargingSeparationSupported = chargingSeparationSupported,
-                            chargingSeparationEnabled = chargingSeparationWithLidEnabled,
-                            sleepOnExternalDisplayDisconnect = dockDisconnectSleeps,
-                            powerButtonSleepSupported = closedLidPowerSupported,
-                            powerButtonSleepsWithLidClosed = closedLidPowerSleeps,
-                            onClosedLidProtectionChange = { enabled ->
-                                onClosedLidProtectionChangeRequested(enabled)
-                                onRefreshRequested()
-                            },
-                            onChargingSeparationChange = {
-                                onChargingSeparationWithLidChange(it)
-                                onServiceRefreshRequested()
-                            },
-                            onSleepOnExternalDisplayDisconnectChange = {
-                                onDockDisconnectSleepsChange(it)
-                            },
-                            onPowerButtonSleepsWithLidClosedChange = {
-                                onClosedLidPowerSleepsChange(it)
-                            }
-                        )
-                    }
-                } else if (expectedThorClamshell) {
-                    item {
-                        SectionTitle(
-                            title = stringResource(R.string.home_clamshell_options),
-                            subtitle = stringResource(
-                                R.string.home_clamshell_options_description
-                            )
-                        )
-                    }
-
-                    item {
-                        SettingsCard {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.clamshell_lid_sensor_unavailable
-                                    ),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.clamshell_lid_sensor_unavailable_description
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    SectionTitle(
-                        title = stringResource(R.string.home_app_integrations),
-                        subtitle = stringResource(R.string.home_app_integrations_description)
-                    )
-                }
-
-                item {
-                    SettingsCard(
-                        modifier = Modifier.testTag("app_integrations_card")
-                    ) {
-                        val syncthingBroadcastReminder =
-                            stringResource(R.string.home_syncthing_broadcast_reminder)
-                        val raOfflineProxyStatusText =
-                            when {
-                                !raOfflineProxyInstalled ->
-                                    null
-                                !raOfflineProxyProviderAvailable ->
-                                    stringResource(
-                                        R.string.raofflineproxy_api_unavailable
-                                    )
-                                !raOfflineProxyControlPermission ->
-                                    stringResource(
-                                        if (raOfflineProxyRuntimePermissionSupported) {
-                                            R.string.raofflineproxy_permission_grant_needed
-                                        } else {
-                                            R.string.raofflineproxy_permission_missing
-                                        }
-                                    )
-                                !raOfflineProxyBatteryUnrestricted ->
-                                    stringResource(
-                                        R.string.raofflineproxy_needs_unrestricted
-                                    )
-                                raOfflineProxyStatus == null ->
-                                    stringResource(
-                                        if (raOfflineProxyStatusProbeComplete) {
-                                            R.string.raofflineproxy_api_unavailable
-                                        } else {
-                                            R.string.checking
-                                        }
-                                    )
-                                !raOfflineProxyApiCompatible ->
-                                    stringResource(
-                                        R.string.raofflineproxy_api_unsupported,
-                                        raOfflineProxyStatus.version
-                                    )
-                                else -> {
-                                    val runtime =
-                                        stringResource(
-                                            if (
-                                                raOfflineProxyStatus.running ||
-                                                raOfflineProxyStatus.shouldBeRunning
-                                            ) {
-                                                R.string.running
-                                            } else {
-                                                R.string.stopped
-                                            }
-                                        )
-                                    when (raOfflineProxyStatus.queue.state) {
-                                        RaOfflineProxyQueueState.CACHING ->
-                                            runtime + " · " +
-                                                stringResource(
-                                                    R.string.raofflineproxy_queue_caching,
-                                                    raOfflineProxyStatus.queue.count
-                                                )
-                                        RaOfflineProxyQueueState.WAITING ->
-                                            runtime + " · " +
-                                                stringResource(
-                                                    R.string.raofflineproxy_queue_waiting,
-                                                    raOfflineProxyStatus.queue.count
-                                                )
-                                        RaOfflineProxyQueueState.BLOCKED ->
-                                            runtime + " · " +
-                                                stringResource(
-                                                    R.string.raofflineproxy_queue_blocked
-                                                )
-                                        RaOfflineProxyQueueState.IDLE ->
-                                            runtime
-                                        RaOfflineProxyQueueState.UNKNOWN ->
-                                            runtime + " · " +
-                                                stringResource(R.string.unknown)
-                                    }
-                                }
-                            }
-
-                        val integrationRows =
-                            listOf(
-                                IntegrationUiRow(
-                                    installed = selectedTarget != null,
-                                    icon = R.drawable.ic_syncthing,
-                                    title = stringResource(R.string.home_syncthing_fork)
-                                ) {
-                                    CompactIntegrationRow(
-                                        icon = R.drawable.ic_syncthing,
-                                        title = stringResource(R.string.home_syncthing_fork),
-                                        version = selectedTarget?.displayName
-                                            ?.substringAfter("•")
-                                            ?.trim()
-                                            ?: stringResource(R.string.installed),
-                                        status =
-                                            stringResource(
-                                                when (uiState.currentSyncthingState) {
-                                                    SyncthingController.RuntimeState.RUNNING ->
-                                                        R.string.running
-                                                    SyncthingController.RuntimeState.STOPPED ->
-                                                        R.string.stopped
-                                                    SyncthingController.RuntimeState.UNKNOWN ->
-                                                        R.string.unknown
-                                                    null ->
-                                                        R.string.checking
-                                                }
-                                            ),
-                                        checked = syncthingEnabled,
-                                        enabled = true,
-                                        onCheckedChange = {
-                                            onManageSyncthingChange(it)
-
-                                            if (it) {
-                                                Toast.makeText(
-                                                    context,
-                                                    syncthingBroadcastReminder,
-                                                    Toast.LENGTH_LONG
-                                                ).show()
-                                            } else if (managerEnabled) {
-                                                onRestoreSyncthingRequested()
-                                                SleepCycleStore.completeIfRestored(context)
-                                            }
-                                        },
-                                        onOpen = { SyncthingController.open(context) },
-                                        secondaryActionLabel =
-                                            if (targets.size > 1) {
-                                                stringResource(R.string.change_target)
-                                            } else {
-                                                null
-                                            },
-                                        onSecondaryAction =
-                                            if (targets.size > 1) {
-                                                { showTargetDialog = true }
-                                            } else {
-                                                null
-                                            }
-                                    )
-                                },
-                                IntegrationUiRow(
-                                    installed = tailscaleInstalled,
-                                    icon = R.drawable.ic_tailscale,
-                                    title = stringResource(R.string.integration_tailscale)
-                                ) {
-                                    CompactIntegrationRow(
-                                        icon = R.drawable.ic_tailscale,
-                                        title = stringResource(R.string.integration_tailscale),
-                                        version =
-                                            tailscaleVersion?.substringBefore("-")
-                                                ?: stringResource(R.string.installed),
-                                        status =
-                                            uiState.currentTailscaleConnected?.let {
-                                                stringResource(
-                                                    if (it) {
-                                                        R.string.connected
-                                                    } else {
-                                                        R.string.disconnected
-                                                    }
-                                                )
-                                            } ?: stringResource(R.string.checking),
-                                        checked = tailscaleEnabled,
-                                        enabled = true,
-                                        onCheckedChange = {
-                                            onManageTailscaleChange(it)
-                                        },
-                                        onOpen = { TailscaleController.open(context) }
-                                    )
-                                },
-                                IntegrationUiRow(
-                                    installed = raOfflineProxyInstalled,
-                                    icon = R.drawable.ic_raofflineproxy_mono,
-                                    title = stringResource(
-                                        R.string.integration_raofflineproxy
-                                    )
-                                ) {
-                                    // Keep the two callback branches explicitly typed.
-                                    // Kotlin otherwise infers Any? for a mixed callable/lambda when.
-                                    val requestControlPermission: () -> Unit = {
-                                        onRequestRaOfflineProxyControlPermissionRequested()
-                                    }
-                                    val openBatteryUsageSettings: () -> Unit = {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(
-                                                R.string.raofflineproxy_unrestricted_hint
-                                            ),
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                        onOpenRaOfflineProxySettingsRequested()
-                                    }
-                                    val secondaryAction: (() -> Unit)? =
-                                        when {
-                                            raOfflineProxyRuntimePermissionSupported ->
-                                                requestControlPermission
-                                            !raOfflineProxyBatteryUnrestricted ->
-                                                openBatteryUsageSettings
-                                            else -> null
-                                        }
-                                    CompactIntegrationRow(
-                                        icon = R.drawable.ic_raofflineproxy_mono,
-                                        title = stringResource(
-                                            R.string.integration_raofflineproxy
-                                        ),
-                                        version =
-                                            raOfflineProxyVersion
-                                                ?: stringResource(R.string.installed),
-                                        status = raOfflineProxyStatusText,
-                                        checked =
-                                            raOfflineProxyEnabled &&
-                                                raOfflineProxyReady,
-                                        enabled = raOfflineProxyReady,
-                                        onCheckedChange = {
-                                            onManageRaOfflineProxyChange(it)
-                                            if (it && managerEnabled) {
-                                                onServiceRefreshRequested()
-                                            }
-                                        },
-                                        onOpen = {
-                                            RaOfflineProxyController.open(context)
-                                        },
-                                        secondaryActionLabel =
-                                            when {
-                                                raOfflineProxyRuntimePermissionSupported ->
-                                                    stringResource(R.string.raofflineproxy_app_settings)
-                                                !raOfflineProxyBatteryUnrestricted ->
-                                                    stringResource(R.string.raofflineproxy_app_settings)
-                                                else -> null
-                                            },
-                                        onSecondaryAction = secondaryAction
-                                    )
-                                }
-                            )
-
-                        val installedRows = integrationRows.filter { it.installed }
-                        val supportedRows = integrationRows.filterNot { it.installed }
-
-                        installedRows.forEachIndexed { index, row ->
-                            if (index > 0) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 64.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant
-                                )
-                            }
-                            row.content()
-                        }
-
-                        if (supportedRows.isNotEmpty()) {
-                            if (installedRows.isNotEmpty()) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant
-                                )
-                            }
-
-                            Text(
-                                text = stringResource(
-                                    if (installedRows.isEmpty()) {
-                                        R.string.home_supported_apps
-                                    } else {
-                                        R.string.home_also_supported
-                                    }
-                                ),
-                                modifier = Modifier.padding(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 14.dp,
-                                    bottom = 4.dp
-                                ),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            supportedRows.forEachIndexed { index, row ->
-                                if (index > 0) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 64.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant
-                                    )
-                                }
-                                CompactSupportedAppRow(
-                                    icon = row.icon,
-                                    title = row.title,
-                                    version = stringResource(R.string.not_installed),
-                                    preserveIconColors = row.preserveIconColors
-                                )
-                            }
-                        }
-                    }
-                }
-                item {
-                    val batteryBelowCondition =
-                        stringResource(
-                            R.string.home_condition_battery_below,
-                            batteryBelowPercent
-                        )
-                    val notChargingCondition =
-                        stringResource(R.string.home_condition_not_charging)
-                    val batterySaverOnCondition =
-                        stringResource(R.string.home_condition_battery_saver_on)
-                    val batterySaverOffCondition =
-                        stringResource(R.string.home_condition_battery_saver_off)
-                    val scheduleCondition =
-                        stringResource(
-                            R.string.home_condition_schedule,
-                            formatTime(scheduleStartMinutes),
-                            formatTime(scheduleEndMinutes)
-                        )
-
-                    BehaviorCard(
-                        wifi = wifiEnabled && wifiControlReady,
-                        bluetooth = bluetoothEnabled && bluetoothControlReady,
-                        batterySaver =
-                            batterySaverActionEnabled && batterySaverControlSupported,
-                        syncthing = syncthingEnabled && selectedTarget != null,
-                        tailscale = tailscaleEnabled && tailscaleInstalled,
-                        raOfflineProxy =
-                            raOfflineProxyEnabled &&
-                                raOfflineProxyReady,
-                        closedLidProtection = closedLidProtectionEnabled && closedLidAdminActive,
-                        chargingSeparationWithLid =
-                            chargingSeparationWithLidEnabled && chargingSeparationSupported,
-                        sleepOnExternalDisplayDisconnect =
-                            closedLidProtectionSupported && dockDisconnectSleeps,
-                        powerButtonSleepsWithLidClosed =
-                            closedLidPowerSupported && closedLidPowerSleeps,
-                        sleepGraceMs = effectiveSleepDelayMs,
-                        advancedConditions = buildList {
-                            if (batteryConditionEnabled) add(batteryBelowCondition)
-                            if (notChargingOnly) add(notChargingCondition)
-                            when (batterySaverMode) {
-                                AppPreferences.BATTERY_SAVER_ON ->
-                                    add(batterySaverOnCondition)
-                                AppPreferences.BATTERY_SAVER_OFF ->
-                                    add(batterySaverOffCondition)
-                            }
-                            if (scheduleEnabled) add(scheduleCondition)
                         }
                     )
-                }
 
-                if (managerEnabled && !setupComplete) {
-                    item {
-                        Button(
-                            onClick = feedbackClick { onFinishSetupRequested() },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(stringResource(R.string.finish_setup))
-                        }
-                    }
-                } else if (setupComplete) {
-                    item {
-                        Button(
-                            onClick = feedbackClick { onFinishAppRequested() },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(stringResource(R.string.done))
-                        }
-                    }
-                }
+                    AppSection.STATS -> BatteryStatsPage(stats = batteryStats)
 
-                    }
+                    AppSection.ACTIVITY_LOG -> ActivityLogPage(
+                        context = context,
+                        refreshToken = refreshToken + liveState.activityLogRefreshToken
+                    )
 
-                    AppSection.ADVANCED -> {
-                        item {
-                            AdvancedSettingsPage(
-                                batteryConditionEnabled = batteryConditionEnabled,
-                                batteryBelowPercent = batteryBelowPercent,
-                                notChargingOnly = notChargingOnly,
-                                batterySaverMode = batterySaverMode,
-                                scheduleEnabled = scheduleEnabled,
-                                scheduleStartMinutes = scheduleStartMinutes,
-                                scheduleEndMinutes = scheduleEndMinutes,
-                                onBatteryConditionEnabledChange = {
-                                    onBatteryConditionEnabledChange(it)
-                                },
-                                onBatteryBelowPercentChange = {
-                                    onBatteryBelowPercentChange(it)
-                                },
-                                onNotChargingOnlyChange = {
-                                    onNotChargingOnlyChange(it)
-                                },
-                                onBatterySaverModeChange = {
-                                    onBatterySaverModeChange(it)
-                                    if (
-                                        it !=
-                                        AppPreferences.BATTERY_SAVER_IGNORE
-                                    ) {
-                                        onManageBatterySaverChange(false)
-                                    }
-                                },
-                                onScheduleEnabledChange = {
-                                    onScheduleEnabledChange(it)
-                                },
-                                onPickScheduleStart = {
-                                    onShowTimePickerRequested(scheduleStartMinutes) { value ->
-                                        onScheduleStartMinutesChange(value)
-                                    }
-                                },
-                                onPickScheduleEnd = {
-                                    onShowTimePickerRequested(scheduleEndMinutes) { value ->
-                                        onScheduleEndMinutesChange(value)
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    AppSection.STATS -> {
-                        item {
-                            BatteryStatsPage(
-                                stats = batteryStats
-                            )
-                        }
-                    }
-
-                    AppSection.ACTIVITY_LOG -> {
-                        item {
-                            ActivityLogPage(
-                                context = context,
-                                refreshToken = refreshToken + uiState.activityLogRefreshToken
-                            )
-                        }
-                    }
-
-                    AppSection.ABOUT -> {
-                        item {
-                            AboutPage(
-                                context = context,
-                                backgroundReliability = backgroundReliability,
-                                automaticUpdateChecks = automaticUpdateChecks,
-                                notificationsAllowed = updateNotificationsAllowed,
-                                onAutomaticUpdateChecksChange = { enabled ->
-                                    onAutomaticUpdateChecksChange(enabled)
-                                    UpdateCheckScheduler.sync(context)
-                                    if (enabled) {
-                                        UpdateChecker.checkOnForegroundAsync(
-                                            context,
-                                            notify = true
-                                        )
-                                    }
-                                    onRefreshRequested()
-                                },
-                                onRequestNotificationPermission = {
-                                    onRequestUpdateNotificationPermissionRequested()
-                                },
-                                onOpenExternalUrl = { url ->
-                                    onOpenExternalUrlRequested(url)
-                                },
-                                onOpenAppInfo = {
-                                    onOpenAppInfoRequested()
-                                },
-                                onOpenBatteryOptimization = {
-                                    onOpenBatteryOptimizationRequested()
-                                },
-                                onOpenUnusedAppRestrictions = {
-                                    onOpenUnusedAppRestrictionsRequested()
-                                },
-                                onInstallVerifiedUpdate = { apkPath ->
-                                    onInstallVerifiedUpdateRequested(apkPath)
-                                },
-                                installerReturnToken = uiState.installerReturnToken,
-                                onUpdateStateChanged = {
-                                    onRefreshRequested()
-                                },
-                                showCompatibilityHelper =
-                                    !directRadioControlAvailable,
-                                scrollTarget = aboutScrollTarget,
-                                scrollRequestId = aboutScrollRequestId,
-                                onScrollTargetConsumed = {
-                                    aboutScrollTarget = null
-                                }
-                            )
-                        }
-                    }
+                    AppSection.ABOUT -> AboutPage(
+                        context = context,
+                        backgroundReliability = liveState.currentBackgroundReliability,
+                        automaticUpdateChecks = liveState.automaticUpdateChecks,
+                        notificationsAllowed = environment.updateNotificationsAllowed,
+                        onAutomaticUpdateChecksChange = { enabled ->
+                            onAutomaticUpdateChecksChange(enabled)
+                            UpdateCheckScheduler.sync(context)
+                            if (enabled) {
+                                UpdateChecker.checkOnForegroundAsync(context, notify = true)
+                            }
+                            onRefreshRequested()
+                        },
+                        onRequestNotificationPermission =
+                            onRequestUpdateNotificationPermissionRequested,
+                        onOpenExternalUrl = onOpenExternalUrlRequested,
+                        onOpenAppInfo = onOpenAppInfoRequested,
+                        onOpenBatteryOptimization = onOpenBatteryOptimizationRequested,
+                        onOpenUnusedAppRestrictions = onOpenUnusedAppRestrictionsRequested,
+                        onInstallVerifiedUpdate = onInstallVerifiedUpdateRequested,
+                        installerReturnToken = liveState.installerReturnToken,
+                        onUpdateStateChanged = onRefreshRequested,
+                        showCompatibilityHelper = !directRadioControlAvailable,
+                        scrollTarget = aboutScrollTarget,
+                        scrollRequestId = aboutScrollRequestId,
+                        onScrollTargetConsumed = { aboutScrollTarget = null }
+                    )
                 }
             }
                 }
             }
         }
     }
+
+/**
+ * Returns [value], except while [hold] is true, when it keeps returning the
+ * value observed when the hold began. Used to defer live-poll updates until
+ * a scroll gesture settles.
+ */
+@Composable
+private fun <T> rememberHeldWhile(value: T, hold: Boolean): T {
+    val held = remember { arrayOfNulls<Any?>(1).also { it[0] = value } }
+    if (!hold) held[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return held[0] as T
+}

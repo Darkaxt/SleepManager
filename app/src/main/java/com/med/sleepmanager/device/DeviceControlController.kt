@@ -153,6 +153,34 @@ object DeviceControlController {
         return actual == enabled
     }
 
+    /** Current `battery_saver_constants`, or null when unset. Failure = unreadable. */
+    fun batterySaverConstants(): Result<String?> =
+        executePrivileged("settings get global battery_saver_constants")
+            .map { value -> value?.trim()?.takeUnless { it.isEmpty() || it == "null" } }
+
+    /**
+     * Writes `battery_saver_constants`, or deletes it for null. Only plain
+     * key=value lists reach here (see BatterySaverConstants), so no quoting.
+     */
+    fun setBatterySaverConstants(value: String?): Boolean {
+        val command =
+            if (value == null) {
+                "settings delete global battery_saver_constants"
+            } else {
+                "settings put global battery_saver_constants $value"
+            }
+        if (executePrivileged(command).isFailure) {
+            Log.e(TAG, "Battery Saver policy write failed value=$value")
+            return false
+        }
+        val actual = batterySaverConstants().getOrNull()
+        val verified = actual == value
+        if (!verified) {
+            Log.w(TAG, "Battery Saver policy verification failed expected=$value actual=$actual")
+        }
+        return verified
+    }
+
     fun chargingSeparationState(context: Context): Boolean? {
         val regularRead =
             runCatching {

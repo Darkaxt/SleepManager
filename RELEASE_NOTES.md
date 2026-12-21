@@ -1,6 +1,6 @@
-# SleepManager 0.8.1.1 / Helper 1.1.7.2
+# SleepManager 0.9.0.1 / Helper 1.1.7.2
 
-This Darkaxt fork release merges upstream **SleepManager 0.8.1** (RAOfflineProxy Automation API v3 support) on top of the fork's integration removals and sleep/wake engine fixes.
+This Darkaxt fork release merges upstream **SleepManager 0.9.0** (battery history, smoother UI, Battery Saver dark-theme fix) on top of the fork's integration removals and sleep/wake engine fixes.
 
 > **Note**
 >
@@ -11,48 +11,35 @@ This Darkaxt fork release merges upstream **SleepManager 0.8.1** (RAOfflineProxy
 > [!WARNING]
 > **AYANEO / KONKR devices with DuraSpeed:** disable **DuraSpeed** in Android Settings. Battery usage set to Unrestricted does not override DuraSpeed's background restrictions.
 
-## RAOfflineProxy Automation API v3 (upstream 0.8.1)
+## What's New (upstream 0.9.0)
 
-- Restored compatibility with RAOfflineProxy 3.1.0-alpha1, which reports Automation API v3.
-- Retained compatibility with API v1 and v2.
-- Existing cache-queue and pending RetroAchievements award protection, sleep/wake ordering and restore ownership remain unchanged.
+- **Battery history** in Stats: battery level over the last 24 hours or 7 days, with awake, charging, lid closed and external display shown as simple tracks. Slide your finger across the chart to inspect any moment: battery change, drain per hour and false wakes. The summary shows total standby time, average standby drain and false wakes blocked. History stays on your device.
 
-## Removed integrations (0.8.0.14)
+## What's Improved (upstream 0.9.0)
 
-- **BasicSync, Key Mapper and JamesDSP are no longer managed.** Their settings, Home and Activity entries and sleep/wake actions are gone, together with the BasicSync-only **periodic sync while sleeping** and **sync then stop** maintenance.
-- **Updating is safe mid-cycle:** a pending restore recorded by 0.8.0.13 for one of these apps is ignored and cleared, so it can no longer hold a sleep cycle open; everything else is still restored normally. An app SleepManager had stopped or paused is not restarted.
-- **Unchanged:** Syncthing-Fork, Tailscale/TailDNS/TailD, RAOfflineProxy, Wi-Fi/Bluetooth, Battery Saver and charging separation.
+- Smoother Home scrolling: device and app checks no longer run while the screen is drawing, and live updates wait until a swipe has settled.
+- The navigation drawer now opens from the menu button only, so diagonal swipes on Home always scroll.
+- Faster, smaller release build.
+- More robust background service on stop and when closed-lid monitoring starts.
 
-## Audit completion (0.8.0.13)
+## What's Fixed (upstream 0.9.0)
 
-- **Recovery after Android restarts SleepManager now uses the same restore list** as wake, disable and "Forget". Each integration declares what happens when the service restarts while asleep, after wake or on shutdown; the order is checked when the service starts. Behaviour is unchanged and covered by new tests.
+- Battery Saver during sleep no longer switches a light or automatic system theme to dark and back on wake. That switch could make the home screen crash ("Quickstep has stopped") behind a third-party launcher such as Cocoon.
 
-## Audit follow-ups (0.8.0.12)
+## Fork changes in this release
 
-- **Stricter BasicSync and Key Mapper state checks.** Malformed state messages are ignored, and on Android 14+ a message Android attributes to a different app is rejected. Nothing is accepted while the integration's app is not installed.
-- **One shared restore list.** Wake, disable, "Forget" and the restore-completion check now use a single registry of everything SleepManager restores, so a restore can no longer be missed by one of those paths. Disable now restores in the same order as wake.
-- Syncthing is unchanged: stopping is already verified, and on wake Syncthing-Fork's own run conditions decide whether it runs, so there is no reliable success signal to check.
+- **Tailscale / TailDNS / TailD handling is unchanged.** Upstream moved Tailscale verification into its own class; the fork's behaviour moved with it: when several clients are installed, SleepManager disconnects them in order and reconnects only the one whose disconnect actually brought the tunnel down.
+- **Each sleep step keeps its own wake lock**, including the Syncthing check and Tailscale verification in their new classes.
+- **The Battery Saver theme setting is retried after you disable SleepManager**, like the rest of Battery Saver, if it could not be put back at that moment.
+- BasicSync, Key Mapper and JamesDSP stay removed (since 0.8.0.14).
 
-## Reliability and safety fixes (0.8.0.11)
+## Contributors
 
-This fork release fixes problems found in a design audit of the sleep/wake engine.
-
-- **Restores keep retrying after you disable SleepManager.** If something it changed (radios, Battery Saver, charging separation, BasicSync) could not be put back at the moment you disabled it, SleepManager now retries in the background with a growing delay (1 minute up to 1 hour, for about a day, restarted on reboot). It never applies sleep actions while disabled.
-- **Tailscale and TailDNS/TailD installed together now work.** Android hides which app owns a VPN, so the previous detection never identified the active client when both were installed and did nothing. SleepManager now disconnects the installed clients in order and reconnects only the one whose disconnect actually brought the tunnel down.
-- **The Tailscale integration shows the installed app's real name** (for example TailD) instead of always saying "TailDNS".
-- **"Forget" on a pending restore now clears every related record**, so no stale Wi-Fi/Bluetooth or RAOfflineProxy restore is left behind.
-- **Separate wake locks per sleep step**, so one step finishing can no longer cut short another step's wake lock while the device is going to sleep.
-- **Helper 1.1.7.2 ignores legacy commands unless SleepManager itself owns the legacy control permission** (checked by signing certificate), so another app cannot claim that permission and control Wi-Fi/Bluetooth if the Helper is installed without SleepManager. Update the Helper together with the main app.
-
-## Existing upstream0.8.0 features
-
-### Smoother Home Screen
-
-Home screen updates now run in the background and refresh only what has changed. This makes scrolling smoother while keeping battery, integration and Activity information up to date.
+- @gildor: behavior and battery history recording (upstream #57)
 
 ## Compatibility
 
-- SleepManager **0.8.1.1 / versionCode 585**
+- SleepManager **0.9.0.1 / versionCode 586**
 - SleepManager Helper **1.1.7.2 / versionCode 1123** (unchanged)
 - Android **9 / API 28 or newer**
 - Existing SleepManager settings are retained when updating an official signed build
@@ -60,14 +47,13 @@ Home screen updates now run in the background and refresh only what has changed.
 
 ## Installation and Updating
 
-Install **SleepManager-0.8.1.1.apk** over your existing Darkaxt fork version, or use **About → Updates** to install the new stable release. No Helper update is required if you already have 1.1.7.2.
+Install **SleepManager-0.9.0.1.apk** over your existing Darkaxt fork version, or use **About → Updates** to install the new stable release. No Helper update is required if you already have 1.1.7.2.
 
 On a first install, open SleepManager, select the actions and integrations you want, enable SleepManager, then tap **Finish setup**. Install the optional Helper only when your device requires it.
 
 ## Maintained fork compatibility
 
-This release merges exact upstream cc83e5f9fd69681bd18a9b48e4558f114d899921 (0.8.1).
-Official Tailscale and TailDNS retain package-aware active-VPN selection and exact
-disconnect/restore ownership. Both APKs use the existing permanent fork certificate
-and signature-protected Helper contract. Updates come only from Darkaxt/SleepManager;
-fork settings/data remain compatible. No device installation or validation is claimed.
+This release merges exact upstream 6b1d3687d983f44485a99ccbc5fafbdd92829d5a (0.9.0).
+Both APKs use the existing permanent fork certificate and signature-protected Helper
+contract. Updates come only from Darkaxt/SleepManager; fork settings/data remain
+compatible. No device installation or validation is claimed.

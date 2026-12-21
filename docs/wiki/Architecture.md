@@ -4,7 +4,7 @@ SleepManager uses a state-aware sleep/wake cycle: it applies configured controls
 
 - [System Controls](https://github.com/Baggio94/SleepManager/wiki/System-Controls) explains direct radio control and the Helper fallback.
 - [Advanced Sync Behavior](https://github.com/Baggio94/SleepManager/wiki/Advanced-Sync-Behavior) describes completion-aware synchronization.
-- [App Integrations](https://github.com/Baggio94/SleepManager/wiki/App-Integrations) documents each integration, including the limitations of legacy control interfaces.
+- The [App Integrations](https://github.com/Baggio94/SleepManager/wiki#app-integrations) pages document each integration, including the limitations of legacy control interfaces.
 - [Activity & Diagnostics](https://github.com/Baggio94/SleepManager/wiki/Activity-and-Diagnostics) explains transaction and restore diagnostics.
 - The [Status API contract](https://github.com/Baggio94/SleepManager/blob/main/docs/status-api.md) and [Key Mapper integration contract](https://github.com/Baggio94/SleepManager/blob/main/docs/keymapper-integration.md) remain versioned alongside the implementation.
 

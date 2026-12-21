@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.0.1 — 2026-12-21
+
+- Merge upstream 0.9.0 (`6b1d3687d983`) with history intact: Stats → Battery history, smoother
+  Home (HomeEnvironment read on the refresh worker, HomeScreen split, drawer opens from the
+  menu button), R8 release builds with baseline profiles, the Battery Saver dark-theme fix,
+  late-callback guards and the service split into dedicated classes.
+- Fork logic ported into the new classes: TailscaleVerifier keeps package-aware disconnect
+  candidates and reconnects only the verified owner; the Syncthing probe and Tailscale
+  verification keep their own sleep-transition wake locks. Upstream's BasicSyncWakeRestorer
+  and the BasicSync/Key Mapper/JamesDSP Home fields are dropped (removed in 0.8.0.14).
+- The Battery Saver restore participant stays pending while the sleep-time Battery Saver
+  policy change is not yet put back, so the disable retry also retries that restore.
+- Helper compatibility matrix follows upstream: Helper 1.1.1 is no longer tested.
+- Main 0.9.0.1/code 586; Helper unchanged 1.1.7.2/code 1123; fork signing identity unchanged.
+
 ## 0.8.1.1 — 2026-11-28
 
 - Merge upstream 0.8.1 (`cc83e5f9fd69`) with history intact: RAOfflineProxy Automation
@@ -112,6 +127,39 @@
 - Preserve official Tailscale/TailDNS active-VPN ownership, exact restore tokens,
   retained settings, Darkaxt-only updates and the permanent common signing pin.
 - Main 0.8.0.1/code571; unchanged Helper1.1.7.1/code1122. No device actions.
+## 0.9.0 — 2026-12-20
+
+### Battery history
+- New **Stats → Battery history** card over the last 24 hours or 7 days, headed by total standby time, average standby drain (%/h) and blocked false wakes.
+- One yes/no track each for **Awake**, **Charging**, **Lid closed** and **Ext. display**; lid and display tracks only appear on devices that report them.
+- Dots mark blocked false wakes and hatching marks periods that were not recorded.
+- Tap or slide a finger across the chart to inspect a period: duration, battery level, standby drain (% and %/h), power state and false wakes, on two lines.
+- While history is still young, the chart zooms onto the recorded period and shows since when it has been recording.
+- History is recorded by the service while SleepManager is enabled, kept for 7 days on the device only, with no polling, alarms or extra wake locks.
+- Recording contributed by @gildor (#57).
+
+### Smoother UI
+- Home no longer reads packages, system files or device policy while drawing; those checks run on the background refresh.
+- Home is split into independent cards, renders as a single scroll surface, and defers live updates until a swipe settles.
+- The navigation drawer opens from the menu button only, so diagonal swipes always scroll.
+- Release builds now install AndroidX/Compose baseline profiles and are optimized with R8 (app code unchanged), roughly a third of the previous APK size.
+
+### Reliability
+- Battery Saver during sleep no longer forces Android's dark theme. On a light or automatic system theme, turning it off on wake switched the theme just as apps resumed, which could make the stock launcher crash ("Quickstep has stopped") behind a third-party home app such as Cocoon. SleepManager now sets Battery Saver's `enable_night_mode=false` for the sleep and restores the original policy on wake, on disable and after a restart.
+- The service ignores late callbacks after it is stopped.
+- The closed-lid state is read off the main thread when monitoring starts.
+- Explicit refresh requests are coalesced, and a failed background refresh no longer retries in a loop.
+- Charging Separation, external-display detection, Tailscale verification, Battery Saver, BasicSync wake restore and the Syncthing pre-sleep check moved out of the main service into dedicated classes, with no behavior change.
+- Helper 1.1.1 is no longer part of the compatibility matrix.
+
+### Compatibility
+- Main app: **0.9.0 / versionCode 572**.
+- Helper remains **1.1.7 / versionCode 1121**.
+- Existing signing identity and Android 9+ minimum remain unchanged.
+- Validated on AYN Thor: update over 0.8.1 keeps settings, sleep/wake cycles with Wi-Fi, Bluetooth and Syncthing-Fork, and the new Stats card.
+
+---
+
 ## 0.8.1 — 2026-11-27
 
 ### RAOfflineProxy compatibility

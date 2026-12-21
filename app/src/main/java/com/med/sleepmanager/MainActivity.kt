@@ -79,6 +79,9 @@ class MainActivity : ComponentActivity() {
         get() = uiState.activityRefreshToken
         set(value) {
             uiViewModel.update { it.copy(activityRefreshToken = value) }
+            // Compose no longer re-reads PackageManager/sysfs when this token
+            // changes; an explicit refresh request now rescans on the worker.
+            requestLiveUiRefresh()
         }
 
     internal var managerEnabledState: Boolean
@@ -327,12 +330,20 @@ class MainActivity : ComponentActivity() {
     // All flags below are only accessed by the main thread. A single worker
     // skips overlapping polls when an app/provider responds slowly.
     private var uiRefreshInFlight = false
+    private var uiRefreshQueued = false
     private var uiRefreshActive = false
     private var uiRefreshGeneration = 0L
     private var previousUiSnapshot: LiveUiRefreshSnapshot? = null
 
     private fun requestLiveUiRefresh() {
-        if (!uiRefreshActive || uiRefreshInFlight || isFinishing || isDestroyed) return
+        if (!uiRefreshActive || isFinishing || isDestroyed) return
+        if (uiRefreshInFlight) {
+            // Coalesce: one more scan runs as soon as the current one lands,
+            // so an action taken mid-poll is never reflected 3 s late.
+            uiRefreshQueued = true
+            return
+        }
+        uiRefreshQueued = false
         uiRefreshInFlight = true
         val generation = uiRefreshGeneration
         val appContext = applicationContext
@@ -341,6 +352,11 @@ class MainActivity : ComponentActivity() {
             val result = runCatching { LiveUiRefreshSnapshot.read(appContext) }
             statusRefreshHandler.post {
                 uiRefreshInFlight = false
+                if (uiRefreshQueued) {
+                    // Publish this result, then rescan once for the request
+                    // that arrived while the worker was busy.
+                    statusRefreshHandler.post { requestLiveUiRefresh() }
+                }
                 if (!uiRefreshActive || uiRefreshGeneration != generation ||
                     isFinishing || isDestroyed
                 ) return@post
@@ -352,8 +368,12 @@ class MainActivity : ComponentActivity() {
 
                     uiViewModel.update { state ->
                         state.copy(
-                            metadataRefreshToken = state.metadataRefreshToken +
-                                if (changes.metadataChanged) 1 else 0,
+                            homeEnvironment =
+                                if (changes.metadataChanged || state.homeEnvironment == null) {
+                                    snapshot.environment
+                                } else {
+                                    state.homeEnvironment
+                                },
                             activityLogRefreshToken = state.activityLogRefreshToken +
                                 if (changes.eventsChanged) 1 else 0,
                             liveBatteryDashboard = if (changes.dashboardChanged) {
@@ -380,10 +400,10 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }.onFailure { error ->
-                    // On unexpected provider errors, retain the legacy cache
-                    // refresh so the UI never becomes permanently stale.
+                    // Keep the last good values; the next 3-second poll
+                    // retries. (Bumping activityRefreshToken here would now
+                    // request another scan immediately and spin on errors.)
                     Log.w("SleepManager", "Background UI poll failed", error)
-                    activityRefreshToken++
                 }
             }
         }
@@ -417,7 +437,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshIntegrationRuntimeStates() {
-        if (!RaOfflineProxyController.isInstalled(this)) {
+        // Use the worker's last scan instead of PackageManager calls on the
+        // UI thread every 3 seconds. Before the first scan, fall back to a
+        // direct read exactly as before.
+        val environment = uiState.homeEnvironment
+        val raOfflineProxyInstalled =
+            environment?.raOfflineProxyInstalled
+                ?: RaOfflineProxyController.isInstalled(this)
+        val syncthingSelected =
+            environment?.let { it.selectedSyncthingTarget != null }
+                ?: (SyncthingController.selectedTarget(this) != null)
+
+        if (!raOfflineProxyInstalled) {
             currentRaOfflineProxyStatus = null
             raOfflineProxyStatusProbeComplete = true
         } else if (!raOfflineProxyStateProbeRunning) {
@@ -445,7 +476,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (SyncthingController.selectedTarget(this) == null) {
+        if (!syncthingSelected) {
             currentSyncthingState = null
             return
         }
@@ -756,9 +787,6 @@ class MainActivity : ComponentActivity() {
                     },
                     onFinishAppRequested = {
                         finishAndRemoveTask()
-                    },
-                    onClosedLidAdminActiveRequested = {
-                        isClosedLidAdminActive()
                     },
                     onClosedLidProtectionChangeRequested = { enabled ->
                         setClosedLidProtectionEnabled(enabled)

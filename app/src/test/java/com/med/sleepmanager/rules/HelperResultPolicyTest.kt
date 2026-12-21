@@ -17,9 +17,9 @@ class HelperResultPolicyTest {
     }
 
     @Test
-    fun olderHelperWithoutCycleId_isAcceptedOnlyDuringActiveCycle() {
+    fun resultWithoutCycleId_isAcceptedOnlyDuringActiveCycle() {
         assertEquals(
-            HelperResultCorrelation.LEGACY_UNCORRELATED,
+            HelperResultCorrelation.UNCORRELATED,
             HelperResultPolicy.correlate(
                 resultCycleId = 0L,
                 cycleActive = true,
@@ -29,7 +29,7 @@ class HelperResultPolicyTest {
     }
 
     @Test
-    fun delayedLegacyResultAfterCycleCompletion_isStale() {
+    fun delayedUncorrelatedResultAfterCycleCompletion_isStale() {
         assertEquals(
             HelperResultCorrelation.STALE,
             HelperResultPolicy.correlate(

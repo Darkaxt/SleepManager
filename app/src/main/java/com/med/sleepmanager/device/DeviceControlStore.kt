@@ -9,6 +9,8 @@ object DeviceControlStore {
     private const val KEY_BATTERY_SAVER_PREVIOUS = "battery_saver_previous"
     private const val KEY_BATTERY_SAVER_DEFERRED_FOR_POWER =
         "battery_saver_deferred_for_external_power"
+    private const val KEY_BATTERY_SAVER_CONSTANTS_OWNED = "battery_saver_constants_owned"
+    private const val KEY_BATTERY_SAVER_CONSTANTS_PREVIOUS = "battery_saver_constants_previous"
     private const val KEY_CHARGING_SEPARATION_OWNED = "charging_separation_owned"
     private const val KEY_CHARGING_SEPARATION_PREVIOUS = "charging_separation_previous"
     private const val KEY_LAST_SERVICE_RECOVERY = "last_service_recovery"
@@ -38,6 +40,36 @@ object DeviceControlStore {
         prefs(context).edit()
             .remove(KEY_BATTERY_SAVER_OWNED)
             .remove(KEY_BATTERY_SAVER_PREVIOUS)
+            .commit()
+    }
+
+    /** The original `battery_saver_constants`, if SleepManager changed it. */
+    data class OwnedConstants(val previous: String?)
+
+    fun batterySaverConstants(context: Context): OwnedConstants? =
+        if (prefs(context).getBoolean(KEY_BATTERY_SAVER_CONSTANTS_OWNED, false)) {
+            OwnedConstants(prefs(context).getString(KEY_BATTERY_SAVER_CONSTANTS_PREVIOUS, null))
+        } else {
+            null
+        }
+
+    fun takeBatterySaverConstantsOwnership(context: Context, previous: String?) {
+        prefs(context).edit()
+            .putBoolean(KEY_BATTERY_SAVER_CONSTANTS_OWNED, true)
+            .apply {
+                if (previous == null) {
+                    remove(KEY_BATTERY_SAVER_CONSTANTS_PREVIOUS)
+                } else {
+                    putString(KEY_BATTERY_SAVER_CONSTANTS_PREVIOUS, previous)
+                }
+            }
+            .commit()
+    }
+
+    fun clearBatterySaverConstantsOwnership(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_BATTERY_SAVER_CONSTANTS_OWNED)
+            .remove(KEY_BATTERY_SAVER_CONSTANTS_PREVIOUS)
             .commit()
     }
 

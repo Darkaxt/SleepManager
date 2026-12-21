@@ -389,4 +389,34 @@
     <string name="home_condition_battery_saver_on">Battery Saver is ON</string>
     <string name="home_condition_battery_saver_off">Battery Saver is OFF</string>
     <string name="home_condition_schedule">Time is between %1$s and %2$s</string>
+
+    <!-- Battery history (Stats) -->
+    <string name="history_title">Battery history</string>
+    <string name="history_range_day">24 hours</string>
+    <string name="history_range_week">7 days</string>
+    <string name="history_summary_standby">%1$s standby</string>
+    <string name="history_summary_average_drain">%1$s on average</string>
+    <string name="history_summary_false_wakes_singular">1 false wake blocked</string>
+    <string name="history_summary_false_wakes_plural">%1$d false wakes blocked</string>
+    <string name="history_track_awake">Awake</string>
+    <string name="history_track_charging">Charging</string>
+    <string name="history_track_lid_closed">Lid closed</string>
+    <string name="history_track_external_display">Ext. display</string>
+    <string name="history_legend_false_wake">False wake blocked</string>
+    <string name="history_detail_heading">%1$s · %2$s · %3$s</string>
+    <string name="history_detail_battery_line">Battery %1$s</string>
+    <string name="history_state_awake">Awake</string>
+    <string name="history_state_standby">Standby</string>
+    <string name="history_legend_not_recorded">Not recorded</string>
+    <string name="history_detail_battery">%1$s → %2$s</string>
+    <string name="history_detail_now">now</string>
+    <string name="history_recording_since">Recording since %1$s</string>
+    <string name="history_drain_value">−%1$s%% (%2$s)</string>
+    <string name="history_drain_value_none">0%% (%1$s)</string>
+    <string name="history_power_on_battery">On battery</string>
+    <string name="history_power_charging">Charging</string>
+    <string name="history_power_partly_charging">Charging for part of it</string>
+    <string name="history_empty">History appears here once SleepManager has been on for a while.</string>
+    <string name="history_footer">Tap the chart to inspect a period. The last 7 days are kept on this device only.</string>
+    <string name="history_chart_content_description">Battery and activity over the last %1$s: %2$s.</string>
 </resources>
