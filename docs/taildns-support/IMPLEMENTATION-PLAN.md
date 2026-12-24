@@ -1,3 +1,13 @@
+## December 24 upstream 0.9.1 synchronization
+
+Exact upstream 7dc7bf2572c9eca8f491ebc83cc37f860129a43e (0.9.1, Battery Saver sticky-flag fix) plus
+the 280f323 badge refresh are merged with history intact. The fork takes
+clearBatterySaverSticky, enableForSleepOnly and reapplyAfterRecovery (replacing the
+fork's equivalent reapplySleepState) and keeps its durable ownership checks and
+read-back policy writes. The periodic-sync helpers stay removed. Main 0.9.1.1/code
+587, unchanged Helper 1.1.7.2/code 1123, fork signing pin retained. No device
+verification is claimed.
+
 ## December 21 upstream 0.9.0 synchronization
 
 Exact upstream 6b1d3687d983f44485a99ccbc5fafbdd92829d5a (0.9.0: battery history,

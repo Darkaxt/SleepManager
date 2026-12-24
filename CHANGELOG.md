@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.1.1 — 2026-12-24
+
+- Merge upstream 0.9.1 (`7dc7bf2572c9`) with history intact: Battery Saver no longer comes
+  back after wake when a charger was connected and removed during sleep. Android's
+  `low_power_sticky` flag is cleared after SleepManager enables Battery Saver and again when
+  it restores an owned state; service recovery uses the same path.
+- Fork behaviour kept: durable ownership before each privileged change, the read-back policy
+  writes and the policy restore order. Upstream's periodic-sync helpers stay removed.
+- Main 0.9.1.1/code 587; Helper unchanged 1.1.7.2/code 1123; fork signing identity unchanged.
+
 ## 0.9.0.1 — 2026-12-21
 
 - Merge upstream 0.9.0 (`6b1d3687d983`) with history intact: Stats → Battery history, smoother

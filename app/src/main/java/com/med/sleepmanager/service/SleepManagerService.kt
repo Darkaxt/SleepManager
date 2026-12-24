@@ -946,14 +946,8 @@ class SleepManagerService : Service() {
                     }
                 }
 
-                BatterySaverRecoveryDecision.REAPPLY_SLEEP_STATE -> {
-                    if (batterySaver.reapplySleepState()) {
-                        Log.i(
-                            TAG,
-                            "Recovery -> Battery Saver sleep state re-applied"
-                        )
-                    }
-                }
+                BatterySaverRecoveryDecision.REAPPLY_SLEEP_STATE ->
+                    batterySaver.reapplyAfterRecovery()
             }
         }
 
