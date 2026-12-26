@@ -5,9 +5,7 @@ Helper.
 
 - Certificate SHA-256:
   `87c2f2f5d5dac021d3ee26bb6b361f722410122e2dedc465a37e5b9e0276ecec`
-- Local keystore:
-  `C:\Users\darka\.codex\credentials\sleepmanager-signing\sleepmanager-release.p12`
-- Windows Credential Manager target: `Codex/SleepManagerForkSigning`
+- The keystore and its password are kept outside the repository by the maintainer.
 - Key alias: `sleepmanager-fork`
 - GitHub repository secrets:
   `SLEEPMANAGER_KEYSTORE_B64`, `SLEEPMANAGER_KEYSTORE_PASSWORD`,
