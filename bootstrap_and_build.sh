@@ -36,7 +36,7 @@ sdkmanager --sdk_root="$SDK_ROOT" \
 cd "$ROOT"
 
 if [ ! -x "./gradlew" ]; then
-  gradle wrapper --gradle-version 9.9.2
+  gradle wrapper --gradle-version 9.9.4
 fi
 
 ./gradlew :app:assembleDebug :helper:assembleDebug
