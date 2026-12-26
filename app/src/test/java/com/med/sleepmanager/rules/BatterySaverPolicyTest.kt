@@ -348,13 +348,50 @@ class BatterySaverPolicyTest {
 
     @Test
     fun powerDisconnectDuringSleep_continuesPausedClaim() {
+        assertPausedClaimContinues(deferred = true)
+    }
+
+    @Test
+    fun powerDisconnectDuringSleep_continuesPausedClaimAfterCapabilityMissOnPlug() {
+        fun decide(plugged: Boolean, supported: Boolean, manage: Boolean = true) =
+            BatterySaverPolicy.powerEventDecision(
+                manageEnabled = manage,
+                controlSupported = supported,
+                effectivelySleeping = true,
+                externalPowerConnected = plugged,
+                deferredForExternalPower = false,
+                owned = true,
+                previous = false,
+                currentlyEnabled = false
+            )
+        // The plug-in event could not read the capability: nothing is recorded.
+        assertEquals(
+            BatterySaverPowerEventDecision.NOTHING,
+            decide(plugged = true, supported = false)
+        )
+        assertEquals(
+            BatterySaverPowerEventDecision.ENABLE_SLEEP_STATE,
+            decide(plugged = false, supported = true)
+        )
+        assertEquals(
+            BatterySaverPowerEventDecision.NOTHING,
+            decide(plugged = false, supported = false)
+        )
+        assertEquals(
+            BatterySaverPowerEventDecision.NOTHING,
+            decide(plugged = false, supported = true, manage = false)
+        )
+        assertPausedClaimContinues(deferred = false)
+    }
+
+    private fun assertPausedClaimContinues(deferred: Boolean) {
         fun decide(previous: Boolean, currentlyEnabled: Boolean) =
             BatterySaverPolicy.powerEventDecision(
                 manageEnabled = true,
                 controlSupported = true,
                 effectivelySleeping = true,
                 externalPowerConnected = false,
-                deferredForExternalPower = true,
+                deferredForExternalPower = deferred,
                 owned = true,
                 previous = previous,
                 currentlyEnabled = currentlyEnabled

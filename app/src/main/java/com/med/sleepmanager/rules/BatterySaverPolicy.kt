@@ -137,7 +137,10 @@ object BatterySaverPolicy {
                 BatterySaverPowerEventDecision.RESTORE_PREVIOUS
             externalPowerConnected ->
                 BatterySaverPowerEventDecision.NOTHING
-            !deferredForExternalPower ->
+            // A paused claim continues without the deferral mark: the plug-in
+            // event may have been missed or its capability read failed.
+            !deferredForExternalPower &&
+                !isPausedClaim(owned, previous, currentlyEnabled) ->
                 BatterySaverPowerEventDecision.NOTHING
             shouldEnableForSleep(
                 manageEnabled = manageEnabled,

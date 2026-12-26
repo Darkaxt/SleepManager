@@ -7,6 +7,7 @@
   charger had paused the mode released SleepManager's claim, and Battery Saver could come
   back on unplug. The claim now stays and is retried on power changes, wake, recovery and disable.
 - A paused claim no longer keeps Battery Saver off for the rest of the sleep or the next one,
+  also when the control could not be read at the moment of plugging in,
   and recovery clears the flag when a restart interrupted turning Battery Saver on.
 - `bootstrap_and_build.sh` refreshes a wrapper left by an older checkout, and the emulator
   regression script refuses any Gradle other than the pinned 9.9.4. All builds use Gradle 9.9.4.
