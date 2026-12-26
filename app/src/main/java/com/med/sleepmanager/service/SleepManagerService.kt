@@ -934,7 +934,7 @@ class SleepManagerService : Service() {
                 BatterySaverRecoveryDecision.RESTORE_PREVIOUS -> {
                     val restored = batterySaver.restoreOwned("Recovery")
                     if (
-                        restored &&
+                        (restored || !DeviceControlController.batterySaverEnabled(this)) &&
                         externalPowerConnected == true &&
                         !batterySaverOwned.previous &&
                         AppPreferences.manageBatterySaver(this)

@@ -208,7 +208,7 @@ class BatterySaverPolicyTest {
     }
 
     @Test
-    fun recoveryDecision_reappliesOnlyForManagedOwnedSleepingStateThatIsOff() {
+    fun recoveryDecision_reappliesOnlyForManagedOwnedSleepingState() {
         assertEquals(
             BatterySaverRecoveryDecision.REAPPLY_SLEEP_STATE,
             BatterySaverPolicy.recoveryDecision(
@@ -222,7 +222,7 @@ class BatterySaverPolicyTest {
         )
 
         assertEquals(
-            BatterySaverRecoveryDecision.NOTHING,
+            BatterySaverRecoveryDecision.REAPPLY_SLEEP_STATE,
             BatterySaverPolicy.recoveryDecision(
                 owned = true,
                 realWake = false,
@@ -243,6 +243,133 @@ class BatterySaverPolicyTest {
                 manageEnabled = null,
                 currentlyEnabled = null
             )
+        )
+    }
+
+    /** Android's part: a paused sticky Battery Saver returns on unplug. */
+    private class FakeDevice(
+        var enabled: Boolean,
+        var sticky: Boolean,
+        var stickyWritable: Boolean = true,
+        var modeWritable: Boolean = true
+    ) {
+        var plugged = false
+
+        fun plug() {
+            plugged = true
+            enabled = false
+        }
+
+        fun unplug() {
+            plugged = false
+            if (sticky) enabled = true
+        }
+
+        fun restore(previous: Boolean = false): Boolean =
+            BatterySaverPolicy.restore(
+                previous = previous,
+                clearSticky = {
+                    if (stickyWritable) sticky = false
+                    BatterySaverPolicy.isStickyCleared(if (sticky) "1" else "0")
+                },
+                isEnabled = { enabled },
+                setEnabled = {
+                    if (modeWritable) enabled = it
+                    enabled == it
+                }
+            )
+    }
+
+    @Test
+    fun restore_keepsClaimWhilePausedModeCouldReturn_unplugAfterWake() {
+        val device = FakeDevice(enabled = true, sticky = true, stickyWritable = false)
+        device.plug()
+        assertFalse(device.restore())
+
+        device.unplug()
+        assertTrue(device.enabled)
+        device.stickyWritable = true
+        assertTrue(device.restore())
+        assertFalse(device.enabled)
+        assertFalse(device.sticky)
+    }
+
+    @Test
+    fun restore_keepsClaimWhilePausedModeCouldReturn_unplugBeforeWake() {
+        val device = FakeDevice(enabled = true, sticky = true, stickyWritable = false)
+        device.plug()
+        assertFalse(device.restore())
+        device.unplug()
+
+        // Wake: the mode is turned off although the flag still fails.
+        assertFalse(device.restore())
+        assertFalse(device.enabled)
+
+        device.stickyWritable = true
+        assertTrue(device.restore())
+        device.plug()
+        device.unplug()
+        assertFalse(device.enabled)
+    }
+
+    @Test
+    fun restore_releasesPausedModeOnceFlagIsConfirmedClear() {
+        val device = FakeDevice(enabled = true, sticky = true)
+        device.plug()
+        assertTrue(device.restore())
+        device.unplug()
+        assertFalse(device.enabled)
+    }
+
+    @Test
+    fun restore_failsWhenModeStaysOn() {
+        assertFalse(
+            FakeDevice(enabled = true, sticky = false, modeWritable = false).restore()
+        )
+    }
+
+    @Test
+    fun restore_leavesStickyFlagAloneWhenUserHadBatterySaverOn() {
+        val device = FakeDevice(enabled = true, sticky = true)
+        assertTrue(device.restore(previous = true))
+        assertTrue(device.enabled)
+        assertTrue(device.sticky)
+    }
+
+    @Test
+    fun stickyFlag_isClearedOnlyWhenReadBackSaysSo() {
+        assertTrue(BatterySaverPolicy.isStickyCleared("0\n"))
+        assertTrue(BatterySaverPolicy.isStickyCleared("null"))
+        assertFalse(BatterySaverPolicy.isStickyCleared("1"))
+        assertFalse(BatterySaverPolicy.isStickyCleared(""))
+        assertFalse(BatterySaverPolicy.isStickyCleared(null))
+        assertFalse(BatterySaverPolicy.isStickyCleared("Permission denied"))
+    }
+
+    @Test
+    fun powerDisconnectDuringSleep_continuesPausedClaim() {
+        fun decide(previous: Boolean, currentlyEnabled: Boolean) =
+            BatterySaverPolicy.powerEventDecision(
+                manageEnabled = true,
+                controlSupported = true,
+                effectivelySleeping = true,
+                externalPowerConnected = false,
+                deferredForExternalPower = true,
+                owned = true,
+                previous = previous,
+                currentlyEnabled = currentlyEnabled
+            )
+        assertEquals(
+            BatterySaverPowerEventDecision.ENABLE_SLEEP_STATE,
+            decide(previous = false, currentlyEnabled = false)
+        )
+        assertEquals(
+            BatterySaverPowerEventDecision.NOTHING,
+            decide(previous = false, currentlyEnabled = true)
+        )
+        assertEquals(
+            BatterySaverPowerEventDecision.NOTHING,
+            decide(previous = true, currentlyEnabled = false)
         )
     }
 }

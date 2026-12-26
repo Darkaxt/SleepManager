@@ -10,6 +10,7 @@ import android.os.Parcel
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import com.med.sleepmanager.rules.BatterySaverPolicy
 import java.nio.charset.Charset
 
 object DeviceControlController {
@@ -157,11 +158,20 @@ object DeviceControlController {
      * Android marks a manually enabled Battery Saver as "sticky": it pauses
      * while charging, then comes back by itself when the charger is removed.
      * Clearing the flag keeps a sleep-only Battery Saver from coming back.
+     * True only when reading the flag back confirms it: an accepted command
+     * is no proof that the write landed.
      */
     fun clearBatterySaverSticky(): Boolean {
-        val cleared =
-            executePrivileged("settings put global low_power_sticky 0").isSuccess
-        if (!cleared) Log.w(TAG, "Battery Saver sticky flag could not be cleared")
+        executePrivileged("settings put global low_power_sticky 0")
+        val actual =
+            executePrivileged(
+                "settings get global low_power_sticky",
+                keepNullSentinel = true
+            ).getOrNull()
+        val cleared = BatterySaverPolicy.isStickyCleared(actual)
+        if (!cleared) {
+            Log.w(TAG, "Battery Saver sticky flag not confirmed clear actual=$actual")
+        }
         return cleared
     }
 

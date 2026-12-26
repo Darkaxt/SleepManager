@@ -35,9 +35,12 @@ sdkmanager --sdk_root="$SDK_ROOT" \
 
 cd "$ROOT"
 
-if [ ! -x "./gradlew" ]; then
-  gradle wrapper --gradle-version 9.9.4
+. "$ROOT/scripts/gradle_version.sh"
+# A wrapper left by an older checkout still names the old Gradle.
+if ! wrapper_is_pinned "$ROOT"; then
+  gradle wrapper --gradle-version "$GRADLE_PIN"
 fi
+require_pinned_gradle ./gradlew
 
 ./gradlew :app:assembleDebug :helper:assembleDebug
 

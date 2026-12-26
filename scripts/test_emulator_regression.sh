@@ -14,6 +14,8 @@ if [ -x "$ROOT_DIR/gradlew" ]; then
 else
   GRADLE_CMD=("${GRADLE:-gradle}")
 fi
+. "$ROOT_DIR/scripts/gradle_version.sh"
+require_pinned_gradle "${GRADLE_CMD[@]}" || exit 1
 
 REPORT_DIR="$ROOT_DIR/build/emulator-regression/$SERIAL"
 INSTRUMENTATION_LOG="$REPORT_DIR/instrumentation.txt"

@@ -7,7 +7,6 @@ import com.med.sleepmanager.data.AppPreferences
 import com.med.sleepmanager.rules.BatterySaverConstants
 import com.med.sleepmanager.rules.BatterySaverPolicy
 import com.med.sleepmanager.rules.BatterySaverPowerEventDecision
-import com.med.sleepmanager.rules.BatterySaverRestoreDecision
 import com.med.sleepmanager.device.DeviceControlController
 import com.med.sleepmanager.device.DeviceControlStore
 import com.med.sleepmanager.data.DiagnosticsStateStore
@@ -36,14 +35,19 @@ internal class BatterySaverController(
         if (!controlSupported) return false
 
         val owned = DeviceControlStore.batterySaver(context)
-        if (owned.owned) return false
+        val current = DeviceControlController.batterySaverEnabled(context)
+        if (
+            owned.owned &&
+            !BatterySaverPolicy.isPausedClaim(owned.owned, owned.previous, current)
+        ) {
+            return false
+        }
 
         return BatterySaverPolicy.shouldEnableForSleep(
             manageEnabled = manageEnabled,
             controlSupported = controlSupported,
             owned = false,
-            currentlyEnabled =
-                DeviceControlController.batterySaverEnabled(context),
+            currentlyEnabled = current,
             externalPowerConnected =
                 DeviceControlController.externalPowerConnected(context)
         )
@@ -70,9 +74,14 @@ internal class BatterySaverController(
         }
 
         val owned = DeviceControlStore.batterySaver(context)
-        if (owned.owned) return
-
         val previous = DeviceControlController.batterySaverEnabled(context)
+        if (
+            owned.owned &&
+            !BatterySaverPolicy.isPausedClaim(owned.owned, owned.previous, previous)
+        ) {
+            return
+        }
+
         val externalPowerConnected =
             DeviceControlController.externalPowerConnected(context)
         if (
@@ -113,7 +122,10 @@ internal class BatterySaverController(
 
         // Persist ownership before the privileged call. If the process dies
         // immediately after the toggle, wake recovery still knows what to undo.
-        if (!DeviceControlStore.takeBatterySaverOwnership(context, previous = false)) {
+        if (
+            !owned.owned &&
+            !DeviceControlStore.takeBatterySaverOwnership(context, previous = false)
+        ) {
             DeviceControlStore.clearBatterySaverOwnership(context)
             Log.w(TAG, "Battery Saver ownership could not be saved; left unchanged")
             return
@@ -151,6 +163,9 @@ internal class BatterySaverController(
                 context,
                 deferred = false
             )
+            // A restore that could not be confirmed on wake gets another try
+            // here: unplugging is when Android would bring the mode back.
+            if (owned.owned) restoreOwned("Power change")
             return
         }
 
@@ -176,7 +191,10 @@ internal class BatterySaverController(
             }
 
             BatterySaverPowerEventDecision.ENABLE_SLEEP_STATE -> {
-                if (!DeviceControlStore.takeBatterySaverOwnership(context, previous = current)) {
+                if (
+                    !owned.owned &&
+                    !DeviceControlStore.takeBatterySaverOwnership(context, previous = current)
+                ) {
                     DeviceControlStore.clearBatterySaverOwnership(context)
                     Log.w(TAG, "Battery Saver ownership could not be saved; left unchanged")
                     return
@@ -210,8 +228,10 @@ internal class BatterySaverController(
             BatterySaverPowerEventDecision.RESTORE_PREVIOUS -> {
                 val restored =
                     restoreOwned("External power connected")
+                // Off with the claim still pending is paused too: unplugging
+                // must still continue the sleep state.
                 if (
-                    restored &&
+                    (restored || !DeviceControlController.batterySaverEnabled(context)) &&
                     manageEnabled &&
                     owned.owned &&
                     !owned.previous
@@ -244,31 +264,12 @@ internal class BatterySaverController(
         val owned = DeviceControlStore.batterySaver(context)
         if (!owned.owned) return true
 
-        // Android may already have paused Battery Saver because a charger was
-        // connected. It then looks off, but would return on unplug.
-        if (!owned.previous) DeviceControlController.clearBatterySaverSticky()
-
-        val current = DeviceControlController.batterySaverEnabled(context)
-        when (
-            BatterySaverPolicy.restoreDecision(
-                owned = true,
-                previous = owned.previous,
-                current = current
-            )
-        ) {
-            BatterySaverRestoreDecision.NOTHING_TO_RESTORE -> return true
-
-            BatterySaverRestoreDecision.CLEAR_OWNERSHIP -> {
-                DeviceControlStore.clearBatterySaverOwnership(context)
-                return true
-            }
-
-            BatterySaverRestoreDecision.RESTORE_PREVIOUS -> Unit
-        }
-
         val restored =
-            DeviceControlController.setBatterySaverEnabled(
-                owned.previous
+            BatterySaverPolicy.restore(
+                previous = owned.previous,
+                clearSticky = DeviceControlController::clearBatterySaverSticky,
+                isEnabled = { DeviceControlController.batterySaverEnabled(context) },
+                setEnabled = DeviceControlController::setBatterySaverEnabled
             )
         if (restored) {
             DeviceControlStore.clearBatterySaverOwnership(context)
@@ -291,9 +292,14 @@ internal class BatterySaverController(
         return restored
     }
 
-    /** Turns the owned sleep state back on after the service was restarted. */
+    /**
+     * Completes the owned sleep state after the service was restarted: turns
+     * it back on, or only clears the sticky flag when it is still on.
+     */
     fun reapplyAfterRecovery() {
-        if (enableForSleepOnly()) {
+        if (DeviceControlController.batterySaverEnabled(context)) {
+            DeviceControlController.clearBatterySaverSticky()
+        } else if (enableForSleepOnly()) {
             Log.i(TAG, "Recovery -> Battery Saver sleep state re-applied")
         }
     }
@@ -308,7 +314,9 @@ internal class BatterySaverController(
     private fun enableForSleepOnly(): Boolean {
         suppressBatterySaverDarkTheme()
         val enabled = DeviceControlController.setBatterySaverEnabled(true)
-        if (enabled) DeviceControlController.clearBatterySaverSticky()
+        // Also when unconfirmed: the switch may be on. If this fails, the
+        // claim stays and restore confirms the flag before releasing it.
+        DeviceControlController.clearBatterySaverSticky()
         return enabled
     }
 

@@ -19,6 +19,7 @@ on:
       - "app/build.gradle.kts"
       - "helper/build.gradle.kts"
       - "scripts/test_emulator_regression.sh"
+      - "scripts/gradle_version.sh"
       - "scripts/run_prebuilt_emulator_tests.sh"
       - "scripts/run_real_sleep_wake_tests.sh"
       - "scripts/test_helper_version_compatibility.sh"
@@ -70,6 +71,7 @@ jobs:
       - name: Validate emulator scripts
         run: |
           bash -n scripts/test_emulator_regression.sh
+          bash -n scripts/gradle_version.sh
           bash -n scripts/run_prebuilt_emulator_tests.sh
           bash -n scripts/run_real_sleep_wake_tests.sh
 
