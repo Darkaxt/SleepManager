@@ -9,6 +9,9 @@ internal enum class SleepTransitionHold {
     SLEEP_DELAY,
     SYNCTHING_PROBE,
     SYNC_STOP_WAIT,
+
+    /** A new sleep waits until the previous wake has put the radios back. */
+    RADIO_RESTORE_WAIT,
     TAILSCALE_VERIFY;
 
     companion object {

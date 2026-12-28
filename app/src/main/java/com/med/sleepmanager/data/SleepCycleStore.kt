@@ -12,6 +12,8 @@ object SleepCycleStore {
     private const val KEY_HELPER_EXPECTED = "helper_expected"
     private const val KEY_HELPER_SLEEP_REQUESTED = "helper_sleep_requested"
     private const val KEY_HELPER_RESTORED = "helper_restored"
+    private const val KEY_HELPER_CYCLE_ID = "helper_cycle_id"
+    private const val KEY_HELPER_RESTORE_OUTSTANDING = "helper_restore_outstanding"
     private const val KEY_WIFI_MANAGED = "wifi_managed"
     private const val KEY_BLUETOOTH_MANAGED = "bluetooth_managed"
     private const val KEY_RESTORE_PROBLEM = "restore_problem"
@@ -31,8 +33,19 @@ object SleepCycleStore {
         val helperSleepRequested: Boolean,
         val helperRestored: Boolean,
         val wifiManaged: Boolean,
-        val bluetoothManaged: Boolean
-    )
+        val bluetoothManaged: Boolean,
+        /**
+         * The id the Helper knows this radio sleep by. The cycle id at first;
+         * [reopenHelperSleep] replaces it, so answers to an earlier radio sleep
+         * of the same cycle are recognised as stale.
+         */
+        val helperCycleId: Long = cycleId,
+        /** The Helper was asked to restore the radios and has not answered. */
+        val helperRestoreOutstanding: Boolean = false
+    ) {
+        val helperRestoreNeeded: Boolean
+            get() = active && helperExpected && helperSleepRequested && !helperRestored
+    }
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -52,6 +65,8 @@ object SleepCycleStore {
             .putBoolean(KEY_HELPER_EXPECTED, helperExpected)
             .putBoolean(KEY_HELPER_SLEEP_REQUESTED, false)
             .putBoolean(KEY_HELPER_RESTORED, !helperExpected)
+            .putLong(KEY_HELPER_CYCLE_ID, now)
+            .putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false)
             .putBoolean(KEY_WIFI_MANAGED, wifiManaged)
             .putBoolean(KEY_BLUETOOTH_MANAGED, bluetoothManaged)
             .commit()
@@ -63,15 +78,19 @@ object SleepCycleStore {
 
     fun current(context: Context): Snapshot {
         val p = prefs(context)
+        val cycleId = p.getLong(KEY_CYCLE_ID, 0L)
         return Snapshot(
             active = p.getBoolean(KEY_ACTIVE, false),
-            cycleId = p.getLong(KEY_CYCLE_ID, 0L),
+            cycleId = cycleId,
             startedAt = p.getLong(KEY_STARTED_AT, 0L),
             helperExpected = p.getBoolean(KEY_HELPER_EXPECTED, false),
             helperSleepRequested = p.getBoolean(KEY_HELPER_SLEEP_REQUESTED, false),
             helperRestored = p.getBoolean(KEY_HELPER_RESTORED, true),
             wifiManaged = p.getBoolean(KEY_WIFI_MANAGED, false),
-            bluetoothManaged = p.getBoolean(KEY_BLUETOOTH_MANAGED, false)
+            bluetoothManaged = p.getBoolean(KEY_BLUETOOTH_MANAGED, false),
+            helperCycleId = p.getLong(KEY_HELPER_CYCLE_ID, cycleId),
+            helperRestoreOutstanding =
+                p.getBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false)
         )
     }
 
@@ -87,8 +106,15 @@ object SleepCycleStore {
     fun markHelperRestored(context: Context) {
         prefs(context).edit()
             .putBoolean(KEY_HELPER_RESTORED, true)
+            .putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false)
             .commit()
         DiagnosticsCycleStore.markHelperRestored(context)
+    }
+
+    fun setHelperRestoreOutstanding(context: Context, outstanding: Boolean) {
+        prefs(context).edit()
+            .putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, outstanding)
+            .commit()
     }
 
     /**
@@ -98,8 +124,11 @@ object SleepCycleStore {
      * connector records stay: they still describe the state before the first sleep.
      */
     fun reopenHelperSleep(context: Context): Snapshot {
+        val now = System.currentTimeMillis()
         prefs(context).edit()
-            .putLong(KEY_STARTED_AT, System.currentTimeMillis())
+            .putLong(KEY_STARTED_AT, now)
+            .putLong(KEY_HELPER_CYCLE_ID, maxOf(now, current(context).helperCycleId + 1))
+            .putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false)
             .putBoolean(KEY_HELPER_SLEEP_REQUESTED, false)
             .putBoolean(KEY_HELPER_RESTORED, false)
             .commit()

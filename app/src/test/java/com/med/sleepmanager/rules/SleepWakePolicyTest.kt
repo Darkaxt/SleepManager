@@ -256,7 +256,7 @@ class SleepWakePolicyTest {
         effectivelySleeping: Boolean = true,
         enabled: Boolean = true,
         disableRestoreRequested: Boolean = false
-    ) = SleepWakePolicy.shouldResumeSleepAfterHelperRestore(
+    ) = SleepWakePolicy.shouldResumeSleep(
         screenOffSinceWake = screenOffSinceWake,
         effectivelySleeping = effectivelySleeping,
         enabled = enabled,

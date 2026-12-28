@@ -77,6 +77,15 @@ internal class TailscaleVerifier(
     /** Whether a wake arrived while the sleep disconnect was being verified. */
     fun consumeWakeRestoreNeeded(): Boolean = state.consumeWakeRestoreNeeded()
 
+    /**
+     * The device sleeps again before the disconnect was settled: the wake that
+     * asked for a reconnect is over. The verification then continues the new
+     * sleep, and its restore token waits for the next real wake.
+     */
+    fun abandonWakeRestore() {
+        state.consumeWakeRestoreNeeded()
+    }
+
     fun cancel() {
         handler.removeCallbacks(sleepVerifyRunnable)
         handler.removeCallbacks(wakeVerifyRunnable)
@@ -196,6 +205,12 @@ internal class TailscaleVerifier(
             }
 
             onWakeReconnectVerified()
+            return
+        }
+
+        if (!isRealWake() && !isDisableRestoreRequested()) {
+            // Never reconnect during a sleep; the token stays for the next wake.
+            Log.i(TAG, "Tailscale reconnect check ended by a new sleep; restore remains pending")
             return
         }
 

@@ -7,6 +7,13 @@
   Helper has restored the radios, with the normal delay and conditions.
 - Turning the screen off while Syncthing or Tailscale is still being restored asks for the radio
   sleep again. Before, the radios stayed on, or were turned off without being restored on the next wake.
+- The new sleep waits (at most 8 s) until the restored radios report on, so one that is still
+  starting is not mistaken for one that was off. This needs the read-only Wi-Fi state permission
+  (and Bluetooth on Android 11 and older).
+- A Helper answer lost while the app restarted is asked for again. Answers to an earlier radio
+  sleep of the same cycle are ignored.
+- Waking during the Tailscale disconnect check and sleeping again no longer drops the radio sleep,
+  and Tailscale is no longer reconnected during a sleep.
 - The emulator sleep/wake script checks this, and saves the app, service and broadcast state when a check fails.
 - Main 0.9.1.3/code 589; Helper unchanged 1.1.7.2/code 1123; fork signing identity unchanged.
 

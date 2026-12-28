@@ -86,8 +86,6 @@ class SleepManagerService : Service() {
         private const val DEVICE_CONTROL_RESTORE_INTERVAL_MS = 500L
         private const val DEVICE_CONTROL_RESTORE_MAX_ATTEMPTS = 6
         private const val SLEEP_TRANSITION_WAKELOCK_TIMEOUT_MS = 8_000L
-        private const val HELPER_RESTORE_RETRY_DELAY_MS = 2_000L
-        private const val HELPER_RESTORE_MAX_ATTEMPTS = 3
         private const val CLOSED_LID_GUARD_DELAY_MS = 1500L
         private const val CLOSED_LID_SCREEN_ON_RECHECK_DELAY_MS = 500L
         private const val DOCK_DISCONNECT_DEBOUNCE_MS = 500L
@@ -211,10 +209,18 @@ class SleepManagerService : Service() {
     private var networkReadyGate: NetworkReadyGate? = null
     private val helperNetworkRestoreHandoffState =
         HelperNetworkRestoreHandoffState()
-    private val helperRestoreRetryState =
-        HelperRestoreRetryState()
-    private val helperRestoreRetryRunnable = Runnable {
-        retryPendingHelperRestoreAcknowledgement()
+    private val radioSettleState = RadioSettleState()
+    private val resumeSleepRunnable = Runnable { resumeSleep() }
+    private val helperRestoreRequester by lazy {
+        HelperRestoreRequester(
+            context = this,
+            handler = handler,
+            isDisableRestoreRequested = { disableRestoreState.isRequested },
+            onGivenUp = {
+                finishDisableRestoreIfRequested(forceStop = true)
+                resumeSleep(awaitHelper = false)
+            }
+        )
     }
     private val tailscaleVerifier by lazy {
         TailscaleVerifier(
@@ -254,105 +260,6 @@ class SleepManagerService : Service() {
 
     private val ownedDeviceControlRestoreRunnable = Runnable {
         continueOwnedDeviceControlRestoreForDisable()
-    }
-
-    private fun armHelperRestoreRetry(
-        cycleId: Long,
-        requestSent: Boolean
-    ) {
-        handler.removeCallbacks(helperRestoreRetryRunnable)
-        helperRestoreRetryState.begin(
-            cycleId = cycleId,
-            requestSent = requestSent
-        )
-        if (helperRestoreRetryState.pending) {
-            handler.postDelayed(
-                helperRestoreRetryRunnable,
-                HELPER_RESTORE_RETRY_DELAY_MS
-            )
-        }
-    }
-
-    private fun clearHelperRestoreRetry(resultCycleId: Long = 0L) {
-        helperRestoreRetryState.acknowledge(resultCycleId)
-        if (!helperRestoreRetryState.pending) {
-            handler.removeCallbacks(helperRestoreRetryRunnable)
-        }
-    }
-
-    private fun retryPendingHelperRestoreAcknowledgement() {
-        val cycle = SleepCycleStore.current(this)
-        val stillNeedsRestore =
-            cycle.active &&
-                cycle.helperExpected &&
-                cycle.helperSleepRequested &&
-                !cycle.helperRestored
-
-        when (
-            helperRestoreRetryState.decision(
-                activeCycleId = cycle.cycleId,
-                stillNeedsRestore = stillNeedsRestore,
-                maxAttempts = HELPER_RESTORE_MAX_ATTEMPTS
-            )
-        ) {
-            HelperRestoreRetryDecision.STALE -> {
-                helperRestoreRetryState.clear()
-                return
-            }
-
-            HelperRestoreRetryDecision.EXHAUSTED -> {
-                val attempts = helperRestoreRetryState.attempts
-                helperRestoreRetryState.clear()
-                SleepCycleStore.markRestoreProblem(
-                    this,
-                    "Compatibility Helper restore acknowledgement is still pending."
-                )
-                DiagnosticsStateStore.recordEvent(
-                    this,
-                    "Helper reconciliation → no acknowledgement after $attempts attempts"
-                )
-                Log.w(
-                    TAG,
-                    "Helper restore acknowledgement retries exhausted for cycle=${cycle.cycleId}"
-                )
-                finishDisableRestoreIfRequested(forceStop = true)
-                return
-            }
-
-            HelperRestoreRetryDecision.RETRY -> Unit
-        }
-
-        val sent =
-            if (disableRestoreState.isRequested) {
-                HelperController.restoreNow(this, cycle.cycleId)
-            } else {
-                HelperController.sendWake(this, cycle.cycleId)
-            }
-
-        if (!sent) {
-            helperRestoreRetryState.clear()
-            SleepCycleStore.markRestoreProblem(
-                this,
-                "Compatibility Helper is unavailable, so Wi-Fi / Bluetooth restore is still pending."
-            )
-            DiagnosticsStateStore.recordEvent(
-                this,
-                "Helper reconciliation → replay could not be sent"
-            )
-            finishDisableRestoreIfRequested(forceStop = true)
-            return
-        }
-
-        helperRestoreRetryState.recordRetrySent()
-        DiagnosticsStateStore.recordEvent(
-            this,
-            "Helper reconciliation → replayed cycle ${cycle.cycleId} " +
-                "attempt ${helperRestoreRetryState.attempts}"
-        )
-        handler.postDelayed(
-            helperRestoreRetryRunnable,
-            HELPER_RESTORE_RETRY_DELAY_MS
-        )
     }
 
     private fun raOfflineProxyCoordinator(): RaOfflineProxyCoordinator =
@@ -546,7 +453,7 @@ class SleepManagerService : Service() {
                 HelperResultPolicy.correlate(
                     resultCycleId = resultCycleId,
                     cycleActive = activeCycle.active,
-                    currentCycleId = activeCycle.cycleId
+                    currentCycleId = activeCycle.helperCycleId
                 )
             ) {
                 HelperResultCorrelation.STALE -> {
@@ -573,7 +480,7 @@ class SleepManagerService : Service() {
             }
 
             if (phase == HelperController.PHASE_WAKE) {
-                clearHelperRestoreRetry(resultCycleId)
+                helperRestoreRequester.acknowledge(resultCycleId)
             }
 
             val wifiManaged = intent.getBooleanExtra(HelperController.EXTRA_WIFI_MANAGED, false)
@@ -700,12 +607,21 @@ class SleepManagerService : Service() {
                             }
                         )
                         finishDisableRestoreIfRequested(forceStop = true)
+                        resumeSleep(awaitHelper = false)
                         return
                     }
 
                     if (SleepCycleStore.isActive(this@SleepManagerService)) {
                         SleepCycleStore.markHelperRestored(this@SleepManagerService)
                     }
+                    // A replayed answer no longer says which radios it restored.
+                    val replayed = helperStatus == HelperController.STATUS_ALREADY_RESTORED
+                    radioSettleState.onRestored(
+                        now = SystemClock.elapsedRealtime(),
+                        wifi = if (replayed) activeCycle.wifiManaged else wifiChanged,
+                        bluetooth =
+                            if (replayed) activeCycle.bluetoothManaged else bluetoothChanged
+                    )
 
                     val restoreNetworkConnectors =
                         helperNetworkRestoreHandoffState.consume()
@@ -739,7 +655,7 @@ class SleepManagerService : Service() {
                         SleepCycleStore.completeIfRestored(this@SleepManagerService)
                         finishDisableRestoreIfRequested()
                     }
-                    resumeSleepAfterHelperRestore()
+                    resumeSleep()
                 }
             }
         }
@@ -1312,11 +1228,7 @@ class SleepManagerService : Service() {
             cycle = SleepCycleStore.current(this)
         }
 
-        val helperRestoreNeeded =
-            cycle.active &&
-                cycle.helperExpected &&
-                cycle.helperSleepRequested &&
-                !cycle.helperRestored
+        val helperRestoreNeeded = cycle.helperRestoreNeeded
         val networkRestoreNeeded = hasPendingNetworkConnectorRestore()
 
         helperNetworkRestoreHandoffState.prepare(
@@ -1325,11 +1237,7 @@ class SleepManagerService : Service() {
         )
 
         if (helperRestoreNeeded) {
-            val sent = HelperController.restoreNow(this, cycle.cycleId)
-            armHelperRestoreRetry(
-                cycleId = cycle.cycleId,
-                requestSent = sent
-            )
+            val sent = helperRestoreRequester.request(cycle)
             if (sent) {
                 disableRestoreState.markInitializationComplete()
                 Log.i(
@@ -1372,8 +1280,7 @@ class SleepManagerService : Service() {
         Log.i(TAG, "Enabled during a disable restore; ending its round")
         cancelNetworkReadyWait()
         handler.removeCallbacks(ownedDeviceControlRestoreRunnable)
-        handler.removeCallbacks(helperRestoreRetryRunnable)
-        helperRestoreRetryState.clear()
+        helperRestoreRequester.cancel()
         deviceControlRestoreRetryState.clearPending()
         helperNetworkRestoreHandoffState.clear()
         disableRestoreState.complete()
@@ -1456,18 +1363,18 @@ class SleepManagerService : Service() {
         cancelNetworkReadyWait()
         helperNetworkRestoreHandoffState.clear()
         handler.removeCallbacks(closedLidScreenOnRecheckRunnable)
+        tailscaleVerifier.abandonWakeRestore()
 
         continueScreenOff()
     }
 
     /**
-     * The screen went off before the Helper had answered the previous wake, so
-     * [onScreenOff] could only keep the old cycle. The radios are back on now;
-     * run the sleep that screen-off asked for.
+     * Runs the sleep that [onScreenOff] had to hold back because the previous
+     * wake had not put the radios back yet.
      */
-    private fun resumeSleepAfterHelperRestore() {
+    private fun resumeSleep(awaitHelper: Boolean = true) {
         if (
-            !SleepWakePolicy.shouldResumeSleepAfterHelperRestore(
+            !SleepWakePolicy.shouldResumeSleep(
                 screenOffSinceWake = sleepCycleRuntimeState.screenOffSinceWake,
                 effectivelySleeping = isEffectivelySleepingNow(),
                 enabled = AppPreferences.isEnabled(this),
@@ -1476,12 +1383,39 @@ class SleepManagerService : Service() {
         ) {
             return
         }
-        Log.i(TAG, "Helper wake completed after a new Screen OFF -> sleeping again")
+        Log.i(TAG, "Previous wake settled after a new Screen OFF -> sleeping again")
         sleepCycleRuntimeState.clearActionsApplied()
-        continueScreenOff()
+        continueScreenOff(awaitHelper)
     }
 
-    private fun continueScreenOff() {
+    /** True while the radios of the previous wake are not back; [resumeSleep] follows. */
+    private fun waitForRestoredRadios(awaitHelper: Boolean): Boolean {
+        handler.removeCallbacks(resumeSleepRunnable)
+        val awaitingAnswer =
+            awaitHelper &&
+                helperRestoreRequester.isAwaitingAnswer(SleepCycleStore.current(this))
+        val settling =
+            !awaitingAnswer &&
+                radioSettleState.shouldWait(
+                    now = SystemClock.elapsedRealtime(),
+                    wifiOn = { RadioController.currentWifiEnabled(this) },
+                    bluetoothOn = { RadioController.currentBluetoothEnabled(this) }
+                )
+        if (!awaitingAnswer && !settling) {
+            releaseSleepTransitionWakeLock(SleepTransitionHold.RADIO_RESTORE_WAIT)
+            return false
+        }
+        acquireSleepTransitionWakeLock(
+            SleepTransitionHold.RADIO_RESTORE_WAIT,
+            RadioSettleState.TIMEOUT_MS + SLEEP_TRANSITION_WAKELOCK_TIMEOUT_MS
+        )
+        if (settling) handler.postDelayed(resumeSleepRunnable, RadioSettleState.POLL_MS)
+        return true
+    }
+
+    private fun continueScreenOff(awaitHelper: Boolean = true) {
+        if (waitForRestoredRadios(awaitHelper)) return
+
         var existingCycle = SleepCycleStore.current(this)
         if (
             SleepWakePolicy.shouldReopenRadioSleep(
@@ -2176,7 +2110,7 @@ class SleepManagerService : Service() {
                         this,
                         wifi,
                         bluetooth,
-                        cycle.cycleId
+                        cycle.helperCycleId
                     )
                 if (helperSent) {
                     SleepCycleStore.markHelperSleepRequested(this)
@@ -2298,8 +2232,14 @@ class SleepManagerService : Service() {
         ) {
             return
         }
+        val radios = DirectRadioStore.current(this)
         val restored =
             RadioController.restoreDirect(this, cycle.cycleId)
+        radioSettleState.onRestored(
+            now = SystemClock.elapsedRealtime(),
+            wifi = restored && radios.wifiChanged && radios.wifiPrevious,
+            bluetooth = restored && radios.bluetoothChanged && radios.bluetoothPrevious
+        )
         DiagnosticsStateStore.recordEvent(
             this,
             "${reason.label} → PServer radios " +
@@ -2467,6 +2407,7 @@ class SleepManagerService : Service() {
         captureAdvancedDiagnostics(DiagnosticsCycleStore.PHASE_REAL_WAKE)
         sleepCycleRuntimeState.clearFalseWakeResleepPending()
         sleepCycleRuntimeState.clearScreenOff()
+        handler.removeCallbacks(resumeSleepRunnable)
         cancelNetworkReadyWait()
         raOfflineProxyCoordinator?.cancelSleepGate(
             clearPersistedState = true
@@ -2514,11 +2455,7 @@ class SleepManagerService : Service() {
             cycle = SleepCycleStore.current(this)
         }
 
-        val helperRestoreNeeded =
-            cycle.active &&
-                cycle.helperExpected &&
-                cycle.helperSleepRequested &&
-                !cycle.helperRestored
+        val helperRestoreNeeded = cycle.helperRestoreNeeded
         val networkRestoreNeeded = hasPendingNetworkConnectorRestore()
 
         Log.i(
@@ -2536,18 +2473,10 @@ class SleepManagerService : Service() {
         )
 
         val helperSent = if (helperRestoreNeeded) {
-            HelperController.sendWake(this, cycle.cycleId)
+            helperRestoreRequester.request(cycle)
         } else {
+            helperRestoreRequester.cancel()
             false
-        }
-        if (helperRestoreNeeded) {
-            armHelperRestoreRetry(
-                cycleId = cycle.cycleId,
-                requestSent = helperSent
-            )
-        } else {
-            helperRestoreRetryState.clear()
-            handler.removeCallbacks(helperRestoreRetryRunnable)
         }
 
         if (!helperSent) {
@@ -3505,6 +3434,7 @@ class SleepManagerService : Service() {
             handler.removeCallbacks(sleepGraceRunnable)
             sleepDelayState.clear()
         }
+        handler.removeCallbacks(resumeSleepRunnable)
         clearPendingSleepStopWait()
         tailscaleVerifier.cancel()
         handler.removeCallbacks(closedLidGuardRunnable)
@@ -3512,8 +3442,7 @@ class SleepManagerService : Service() {
         handler.removeCallbacks(dockDisconnectRunnable)
         handler.removeCallbacks(externalPowerDisconnectRecheckRunnable)
         handler.removeCallbacks(ownedDeviceControlRestoreRunnable)
-        handler.removeCallbacks(helperRestoreRetryRunnable)
-        helperRestoreRetryState.clear()
+        helperRestoreRequester.cancel()
         deviceControlRestoreRetryState.clearPending()
         disableRestoreState.clearTransientFlags()
         releaseAllSleepTransitionWakeLocks()

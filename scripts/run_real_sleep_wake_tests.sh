@@ -727,9 +727,15 @@ for gap in 0 0.1 0.2 0.3 0.5 0.8; do
   wait_wifi_state off 20 || fail "Quick re-sleep ${gap}s: Wi-Fi stayed ON while the screen was off"
   sleep 3
   wifi_is_on && fail "Quick re-sleep ${gap}s: Wi-Fi came back while the screen was off"
+  if [ "$BT_TESTABLE" = "1" ]; then
+    bluetooth_is_on && fail "Quick re-sleep ${gap}s: Bluetooth was ON while the screen was off"
+  fi
   restore_after_allowed_cycle
+  if [ "$BT_TESTABLE" = "1" ]; then
+    wait_bluetooth_state on 15 || fail "Quick re-sleep ${gap}s: Bluetooth was not restored after wake"
+  fi
 done
-pass "Power off right after a wake still turns Wi-Fi OFF, and the next wake restores it"
+pass "Power off right after a wake still turns the radios OFF, and the next wake restores them"
 
 fi
 
@@ -773,6 +779,32 @@ wake_screen
 wait_cycle_inactive 25 || fail "Recovery sleep: transaction did not restore on real wake"
 wait_wifi_state on 15 || fail "Recovery sleep: Wi-Fi did not restore on real wake"
 pass "Sleeping process restart restores normally on real wake"
+
+# Lost Helper answer: Main died after it had asked the Helper to restore and the
+# screen is off again. Main must ask again and then run the sleep it owes.
+prepare_scenario core
+sleep_screen
+wait_cycle_active 12 || fail "Recovery lost answer: initial transaction did not start"
+wait_wifi_state off 15 || fail "Recovery lost answer: Wi-Fi did not enter sleep state"
+lost_cycle_before="$(current_cycle_id)"
+force_stop_main || fail "Recovery lost answer: unable to force-stop Main"
+adb_target shell "run-as $MAIN_PACKAGE sed -i 's/name=\"helper_restore_outstanding\" value=\"false\"/name=\"helper_restore_outstanding\" value=\"true\"/' shared_prefs/sleep_cycle_state.xml"
+adb_target shell run-as "$MAIN_PACKAGE" cat shared_prefs/sleep_cycle_state.xml \
+  | grep -q 'name="helper_restore_outstanding" value="true"' \
+  || fail "Recovery lost answer: unable to prepare the state"
+clear_log
+restart_manager_service || fail "Recovery lost answer: unable to restart foreground service"
+sleep_screen
+wait_log 'Previous wake settled after a new Screen OFF' 25 \
+  || fail "Recovery lost answer: the held sleep did not resume"
+wait_cycle_active 12 || fail "Recovery lost answer: no new sleep transaction"
+wait_wifi_state off 15 || fail "Recovery lost answer: Wi-Fi stayed ON while the screen was off"
+sleep 3
+wifi_is_on && fail "Recovery lost answer: Wi-Fi came back while the screen was off"
+[ "$(current_cycle_id)" != "$lost_cycle_before" ] \
+  || fail "Recovery lost answer: the finished cycle was kept"
+restore_after_allowed_cycle
+pass "A Helper answer lost during a restart is asked for again and the sleep still runs"
 
 # Pending wake recovery: wake while Main is dead, then restart Main. The startup
 # screen-state reconciliation must perform the missed Helper wake restore.

@@ -125,11 +125,11 @@ object SleepWakePolicy {
         !postStopActionsPending
 
     /**
-     * The Helper has just put the radios back. When the screen already went off
+     * A wake has just put the radios back. When the screen already went off
      * again after that wake, the sleep it asked for still has to run; without
      * this the radios stay on until the next wake.
      */
-    fun shouldResumeSleepAfterHelperRestore(
+    fun shouldResumeSleep(
         screenOffSinceWake: Boolean,
         effectivelySleeping: Boolean,
         enabled: Boolean,
