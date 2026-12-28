@@ -19,6 +19,7 @@ This Darkaxt fork release fixes Wi-Fi staying on when you press power off right 
 ## Fork changes in this release
 
 - The emulator sleep/wake test repeats this quick press and saves more details when it fails. The Helper and the commands sent to Tailscale / TailDNS / TailD are unchanged.
+- SleepManager now reads the Wi-Fi and Bluetooth state itself, to know when they are back on. Android grants the read-only permission for this without asking.
 
 ## Compatibility
 
@@ -40,3 +41,5 @@ This release is based on upstream 7dc7bf2572c9eca8f491ebc83cc37f860129a43e (0.9.
 Both APKs use the existing permanent fork certificate and signature-protected Helper
 contract. Updates come only from Darkaxt/SleepManager; fork settings/data remain
 compatible. No device installation or validation is claimed.
+
+Audited by Astra 6.3 at 7b10e4b: AUTHORIZE (7 findings fixed, 0 declined)
