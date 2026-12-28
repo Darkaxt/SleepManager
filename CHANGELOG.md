@@ -14,6 +14,8 @@
   sleep of the same cycle are ignored.
 - Waking during the Tailscale disconnect check and sleeping again no longer drops the radio sleep,
   and Tailscale is no longer reconnected during a sleep.
+- A second sleep that continues an open cycle checks the sleep conditions again, also with direct
+  radio control.
 - The emulator sleep/wake script checks this, and saves the app, service and broadcast state when a check fails.
 - Main 0.9.1.3/code 589; Helper unchanged 1.1.7.2/code 1123; fork signing identity unchanged.
 

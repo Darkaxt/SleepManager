@@ -141,13 +141,15 @@ object SleepWakePolicy {
             !disableRestoreRequested
 
     /**
-     * An active cycle whose Helper part is restored is only waiting for a
-     * connector. A new screen-off must ask for the radio sleep again.
+     * A cycle that a real wake has begun to restore and that is only waiting for
+     * a connector: a new screen-off is a new sleep, with the sleep conditions
+     * checked again. Not for a cycle recovered in the middle of its first sleep.
+     * [helperRestored] is also true for cycles that never used the Helper.
      */
-    fun shouldReopenRadioSleep(
+    fun shouldReopenSleep(
         cycleActive: Boolean,
-        helperExpected: Boolean,
+        woken: Boolean,
         helperRestored: Boolean
     ): Boolean =
-        cycleActive && helperExpected && helperRestored
+        cycleActive && woken && helperRestored
 }

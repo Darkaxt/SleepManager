@@ -264,10 +264,10 @@ class SleepWakePolicyTest {
     )
 
     @Test
-    fun onlyAnOpenCycleWithRestoredHelperRadios_isReopened() {
-        assertTrue(SleepWakePolicy.shouldReopenRadioSleep(true, true, true))
-        assertFalse(SleepWakePolicy.shouldReopenRadioSleep(false, true, true))
-        assertFalse(SleepWakePolicy.shouldReopenRadioSleep(true, false, true))
-        assertFalse(SleepWakePolicy.shouldReopenRadioSleep(true, true, false))
+    fun onlyAWokenOpenCycleWithRestoredRadios_isReopened() {
+        assertTrue(SleepWakePolicy.shouldReopenSleep(true, true, true))
+        assertFalse(SleepWakePolicy.shouldReopenSleep(false, true, true))
+        assertFalse(SleepWakePolicy.shouldReopenSleep(true, false, true))
+        assertFalse(SleepWakePolicy.shouldReopenSleep(true, true, false))
     }
 }

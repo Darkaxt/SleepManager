@@ -566,6 +566,10 @@ class SleepManagerService : Service() {
                             TAG,
                             "Helper restore failed status=$helperStatus; preserving sleep transaction"
                         )
+                        SleepCycleStore.setHelperRestoreOutstanding(
+                            this@SleepManagerService,
+                            false
+                        )
 
                         val wifiRestoreFailed =
                             wifiManaged && wifiAttempted && !wifiToggleSuccess
@@ -1418,9 +1422,9 @@ class SleepManagerService : Service() {
 
         var existingCycle = SleepCycleStore.current(this)
         if (
-            SleepWakePolicy.shouldReopenRadioSleep(
+            SleepWakePolicy.shouldReopenSleep(
                 cycleActive = existingCycle.active,
-                helperExpected = existingCycle.helperExpected,
+                woken = existingCycle.woken,
                 helperRestored = existingCycle.helperRestored
             )
         ) {
@@ -1431,7 +1435,7 @@ class SleepManagerService : Service() {
                 DiagnosticsStateStore.recordEvent(this, "Sleep skipped → $reason")
                 return
             }
-            existingCycle = SleepCycleStore.reopenHelperSleep(this)
+            existingCycle = SleepCycleStore.reopenSleep(this)
             Log.i(
                 TAG,
                 "Screen OFF -> cycle=${existingCycle.cycleId} still restores connectors; " +
@@ -2437,6 +2441,7 @@ class SleepManagerService : Service() {
         releaseAllSleepTransitionWakeLocks()
 
         sleepCycleRuntimeState.clearActionsApplied()
+        SleepCycleStore.markWoken(this)
 
         if (tailscaleVerifier.isSleepVerificationPending()) {
             tailscaleVerifier.prepareForWake()

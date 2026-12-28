@@ -14,6 +14,7 @@ object SleepCycleStore {
     private const val KEY_HELPER_RESTORED = "helper_restored"
     private const val KEY_HELPER_CYCLE_ID = "helper_cycle_id"
     private const val KEY_HELPER_RESTORE_OUTSTANDING = "helper_restore_outstanding"
+    private const val KEY_WOKEN = "woken"
     private const val KEY_WIFI_MANAGED = "wifi_managed"
     private const val KEY_BLUETOOTH_MANAGED = "bluetooth_managed"
     private const val KEY_RESTORE_PROBLEM = "restore_problem"
@@ -36,12 +37,14 @@ object SleepCycleStore {
         val bluetoothManaged: Boolean,
         /**
          * The id the Helper knows this radio sleep by. The cycle id at first;
-         * [reopenHelperSleep] replaces it, so answers to an earlier radio sleep
+         * [reopenSleep] replaces it, so answers to an earlier radio sleep
          * of the same cycle are recognised as stale.
          */
         val helperCycleId: Long = cycleId,
         /** The Helper was asked to restore the radios and has not answered. */
-        val helperRestoreOutstanding: Boolean = false
+        val helperRestoreOutstanding: Boolean = false,
+        /** A real wake has started restoring this cycle since its last sleep. */
+        val woken: Boolean = false
     ) {
         val helperRestoreNeeded: Boolean
             get() = active && helperExpected && helperSleepRequested && !helperRestored
@@ -90,7 +93,8 @@ object SleepCycleStore {
             bluetoothManaged = p.getBoolean(KEY_BLUETOOTH_MANAGED, false),
             helperCycleId = p.getLong(KEY_HELPER_CYCLE_ID, cycleId),
             helperRestoreOutstanding =
-                p.getBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false)
+                p.getBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false),
+            woken = p.getBoolean(KEY_WOKEN, false)
         )
     }
 
@@ -111,6 +115,11 @@ object SleepCycleStore {
         DiagnosticsCycleStore.markHelperRestored(context)
     }
 
+    fun markWoken(context: Context) {
+        if (!isActive(context)) return
+        prefs(context).edit().putBoolean(KEY_WOKEN, true).commit()
+    }
+
     fun setHelperRestoreOutstanding(context: Context, outstanding: Boolean) {
         prefs(context).edit()
             .putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, outstanding)
@@ -119,18 +128,24 @@ object SleepCycleStore {
 
     /**
      * The radios are back but a connector restore still keeps this cycle open,
-     * and the device sleeps again. Reopens the Helper part of the same cycle, so
+     * and the device sleeps again. Reopens the radio part of the same cycle, so
      * the radio sleep is requested again and the next wake restores it. The
      * connector records stay: they still describe the state before the first sleep.
      */
-    fun reopenHelperSleep(context: Context): Snapshot {
+    fun reopenSleep(context: Context): Snapshot {
         val now = System.currentTimeMillis()
+        val before = current(context)
         prefs(context).edit()
             .putLong(KEY_STARTED_AT, now)
-            .putLong(KEY_HELPER_CYCLE_ID, maxOf(now, current(context).helperCycleId + 1))
-            .putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false)
-            .putBoolean(KEY_HELPER_SLEEP_REQUESTED, false)
-            .putBoolean(KEY_HELPER_RESTORED, false)
+            .putBoolean(KEY_WOKEN, false)
+            .apply {
+                if (before.helperExpected) {
+                    putLong(KEY_HELPER_CYCLE_ID, maxOf(now, before.helperCycleId + 1))
+                    putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false)
+                    putBoolean(KEY_HELPER_SLEEP_REQUESTED, false)
+                    putBoolean(KEY_HELPER_RESTORED, false)
+                }
+            }
             .commit()
 
         val snapshot = current(context)

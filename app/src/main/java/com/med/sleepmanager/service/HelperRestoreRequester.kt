@@ -45,9 +45,11 @@ internal class HelperRestoreRequester(
             cycle.helperRestoreOutstanding &&
             (state.pending || request(cycle))
 
-    /** Any answer ends the wait, also one that reports a failed restore. */
+    /**
+     * Stops repeating the request. The outstanding mark stays until the caller
+     * records the outcome, so a process death in between asks again.
+     */
     fun acknowledge(resultCycleId: Long) {
-        SleepCycleStore.setHelperRestoreOutstanding(context, false)
         state.acknowledge(resultCycleId)
         if (!state.pending) handler.removeCallbacks(retryRunnable)
     }

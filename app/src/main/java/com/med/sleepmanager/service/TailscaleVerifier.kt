@@ -191,6 +191,13 @@ internal class TailscaleVerifier(
         val targetPackage = TailscaleTransactionToken.restoreTarget(change.restoreToken)
             ?: return
 
+        if (!isRealWake() && !isDisableRestoreRequested()) {
+            // A new sleep has taken over the cycle: neither reconnect nor
+            // complete it now; the token stays for the next wake.
+            Log.i(TAG, "Tailscale reconnect check ended by a new sleep; restore remains pending")
+            return
+        }
+
         // Only the verified owner received CONNECT, so any Tailscale VPN
         // coming back up is that client's reconnect.
         if (TailscaleController.isConnected(context)) {
@@ -205,12 +212,6 @@ internal class TailscaleVerifier(
             }
 
             onWakeReconnectVerified()
-            return
-        }
-
-        if (!isRealWake() && !isDisableRestoreRequested()) {
-            // Never reconnect during a sleep; the token stays for the next wake.
-            Log.i(TAG, "Tailscale reconnect check ended by a new sleep; restore remains pending")
             return
         }
 

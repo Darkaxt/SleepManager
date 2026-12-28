@@ -14,11 +14,11 @@ This Darkaxt fork release fixes Wi-Fi staying on when you press power off right 
 ## What's Fixed
 
 - Turning the screen off right after a wake could be missed on devices that use the Helper, so Wi-Fi and Bluetooth stayed on until the next wake. SleepManager now goes to sleep as soon as the radios are back, with your usual delay and conditions.
-- Turning the screen off while Syncthing or Tailscale was still being restored could also leave Wi-Fi and Bluetooth on, or leave them off after the next wake. Both now work normally.
+- Turning the screen off while Syncthing or Tailscale was still being restored could also leave Wi-Fi and Bluetooth on, or leave them off after the next wake. Both now work normally, with your sleep conditions checked again.
 
 ## Fork changes in this release
 
-- The emulator sleep/wake test repeats this quick press and saves more details when it fails. Tailscale / TailDNS / TailD handling and the Helper are unchanged.
+- The emulator sleep/wake test repeats this quick press and saves more details when it fails. The Helper and the commands sent to Tailscale / TailDNS / TailD are unchanged.
 
 ## Compatibility
 
