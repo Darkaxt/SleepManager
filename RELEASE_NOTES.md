@@ -1,6 +1,6 @@
-# SleepManager 0.9.1.2 / Helper 1.1.7.2
+# SleepManager 0.9.1.3 / Helper 1.1.7.2
 
-This Darkaxt fork release completes the fix for Battery Saver staying on after wake.
+This Darkaxt fork release fixes Wi-Fi staying on when you press power off right after waking the device.
 
 > **Note**
 >
@@ -13,19 +13,16 @@ This Darkaxt fork release completes the fix for Battery Saver staying on after w
 
 ## What's Fixed
 
-- Battery Saver could still come back after sleep if Android did not accept SleepManager's request to forget it while the charger was connected. SleepManager now checks that the request worked, and keeps trying until it has.
-- If that takes more than one try, Battery Saver still turns on again when you unplug during sleep.
-
-> [!NOTE]
-> If Battery Saver is already stuck on, turn it off once in Quick Settings after updating.
+- Turning the screen off right after a wake could be missed on devices that use the Helper, so Wi-Fi and Bluetooth stayed on until the next wake. SleepManager now goes to sleep as soon as the radios are back, with your usual delay and conditions.
+- Turning the screen off while Syncthing or Tailscale was still being restored could also leave Wi-Fi and Bluetooth on, or leave them off after the next wake. Both now work normally.
 
 ## Fork changes in this release
 
-- Both build scripts now insist on the same Gradle version as the release build. Tailscale / TailDNS / TailD handling and the Helper are unchanged.
+- The emulator sleep/wake test repeats this quick press and saves more details when it fails. Tailscale / TailDNS / TailD handling and the Helper are unchanged.
 
 ## Compatibility
 
-- SleepManager **0.9.1.2 / versionCode 588**
+- SleepManager **0.9.1.3 / versionCode 589**
 - SleepManager Helper **1.1.7.2 / versionCode 1123** (unchanged)
 - Android **9 / API 28 or newer**
 - Existing SleepManager settings are retained when updating an official signed build
@@ -33,7 +30,7 @@ This Darkaxt fork release completes the fix for Battery Saver staying on after w
 
 ## Installation and Updating
 
-Install **SleepManager-0.9.1.2.apk** over your existing Darkaxt fork version, or use **About → Updates** to install the new stable release. No Helper update is required if you already have 1.1.7.2.
+Install **SleepManager-0.9.1.3.apk** over your existing Darkaxt fork version, or use **About → Updates** to install the new stable release. No Helper update is required if you already have 1.1.7.2.
 
 On a first install, open SleepManager, select the actions and integrations you want, enable SleepManager, then tap **Finish setup**. Install the optional Helper only when your device requires it.
 

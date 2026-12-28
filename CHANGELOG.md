@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.1.3 — 2026-12-28
+
+- Turning the screen off right after a wake, before the Helper had answered it, no longer
+  leaves Wi-Fi and Bluetooth on for that whole sleep: the new sleep runs as soon as the
+  Helper has restored the radios, with the normal delay and conditions.
+- Turning the screen off while Syncthing or Tailscale is still being restored asks for the radio
+  sleep again. Before, the radios stayed on, or were turned off without being restored on the next wake.
+- The emulator sleep/wake script checks this, and saves the app, service and broadcast state when a check fails.
+- Main 0.9.1.3/code 589; Helper unchanged 1.1.7.2/code 1123; fork signing identity unchanged.
+
 ## 0.9.1.2 — 2026-12-27
 
 - Battery Saver turned on for sleep is only treated as restored once Android's
