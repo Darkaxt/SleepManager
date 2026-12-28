@@ -714,6 +714,23 @@ elif [ "$TAILSCALE_INITIAL" = "disconnected" ]; then
   tailscale_connected && fail "Tailscale did not preserve initial disconnected state on wake"
 fi
 
+# Screen off again before the Helper has answered the wake. The gaps differ so
+# that some land before the answer and some after it.
+for gap in 0 0.1 0.2 0.3 0.5 0.8; do
+  sleep_screen
+  wait_wifi_state off 15 || fail "Quick re-sleep ${gap}s: Wi-Fi did not turn OFF"
+  clear_log
+  adb_target shell "input keyevent 224; sleep $gap; input keyevent 223" >/dev/null 2>&1 || true
+  wait_power_state asleep 8 || fail "Quick re-sleep ${gap}s: the screen did not turn off"
+  wait_log 'Screen ON -> restoring cycle' 15 || fail "Quick re-sleep ${gap}s: the wake was not handled"
+  sleep 4
+  wait_wifi_state off 20 || fail "Quick re-sleep ${gap}s: Wi-Fi stayed ON while the screen was off"
+  sleep 3
+  wifi_is_on && fail "Quick re-sleep ${gap}s: Wi-Fi came back while the screen was off"
+  restore_after_allowed_cycle
+done
+pass "Power off right after a wake still turns Wi-Fi OFF, and the next wake restores it"
+
 fi
 
 if should_run recovery; then

@@ -91,6 +91,24 @@ object SleepCycleStore {
         DiagnosticsCycleStore.markHelperRestored(context)
     }
 
+    /**
+     * The radios are back but a connector restore still keeps this cycle open,
+     * and the device sleeps again. Reopens the Helper part of the same cycle, so
+     * the radio sleep is requested again and the next wake restores it. The
+     * connector records stay: they still describe the state before the first sleep.
+     */
+    fun reopenHelperSleep(context: Context): Snapshot {
+        prefs(context).edit()
+            .putLong(KEY_STARTED_AT, System.currentTimeMillis())
+            .putBoolean(KEY_HELPER_SLEEP_REQUESTED, false)
+            .putBoolean(KEY_HELPER_RESTORED, false)
+            .commit()
+
+        val snapshot = current(context)
+        DiagnosticsCycleStore.attachTransaction(context, snapshot)
+        return snapshot
+    }
+
     fun recordConnectorChange(
         context: Context,
         connectorId: String,

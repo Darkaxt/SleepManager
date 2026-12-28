@@ -123,4 +123,31 @@ object SleepWakePolicy {
         postStopActionsPending: Boolean
     ): Boolean =
         !postStopActionsPending
+
+    /**
+     * The Helper has just put the radios back. When the screen already went off
+     * again after that wake, the sleep it asked for still has to run; without
+     * this the radios stay on until the next wake.
+     */
+    fun shouldResumeSleepAfterHelperRestore(
+        screenOffSinceWake: Boolean,
+        effectivelySleeping: Boolean,
+        enabled: Boolean,
+        disableRestoreRequested: Boolean
+    ): Boolean =
+        screenOffSinceWake &&
+            effectivelySleeping &&
+            enabled &&
+            !disableRestoreRequested
+
+    /**
+     * An active cycle whose Helper part is restored is only waiting for a
+     * connector. A new screen-off must ask for the radio sleep again.
+     */
+    fun shouldReopenRadioSleep(
+        cycleActive: Boolean,
+        helperExpected: Boolean,
+        helperRestored: Boolean
+    ): Boolean =
+        cycleActive && helperExpected && helperRestored
 }

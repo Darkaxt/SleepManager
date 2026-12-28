@@ -242,4 +242,32 @@ class SleepWakePolicyTest {
         )
     }
 
+    @Test
+    fun helperRestoreAfterNewScreenOff_resumesSleep() {
+        assertTrue(resume())
+        assertFalse(resume(screenOffSinceWake = false))
+        assertFalse(resume(effectivelySleeping = false))
+        assertFalse(resume(enabled = false))
+        assertFalse(resume(disableRestoreRequested = true))
+    }
+
+    private fun resume(
+        screenOffSinceWake: Boolean = true,
+        effectivelySleeping: Boolean = true,
+        enabled: Boolean = true,
+        disableRestoreRequested: Boolean = false
+    ) = SleepWakePolicy.shouldResumeSleepAfterHelperRestore(
+        screenOffSinceWake = screenOffSinceWake,
+        effectivelySleeping = effectivelySleeping,
+        enabled = enabled,
+        disableRestoreRequested = disableRestoreRequested
+    )
+
+    @Test
+    fun onlyAnOpenCycleWithRestoredHelperRadios_isReopened() {
+        assertTrue(SleepWakePolicy.shouldReopenRadioSleep(true, true, true))
+        assertFalse(SleepWakePolicy.shouldReopenRadioSleep(false, true, true))
+        assertFalse(SleepWakePolicy.shouldReopenRadioSleep(true, false, true))
+        assertFalse(SleepWakePolicy.shouldReopenRadioSleep(true, true, false))
+    }
 }

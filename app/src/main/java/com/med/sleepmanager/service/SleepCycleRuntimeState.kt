@@ -17,6 +17,18 @@ internal class SleepCycleRuntimeState {
     var falseWakeResleepPending: Boolean = false
         private set
 
+    /** A screen-off was handled and no real wake has followed it yet. */
+    var screenOffSinceWake: Boolean = false
+        private set
+
+    fun markScreenOff() {
+        screenOffSinceWake = true
+    }
+
+    fun clearScreenOff() {
+        screenOffSinceWake = false
+    }
+
     fun markActionsApplied() {
         actionsApplied = true
     }

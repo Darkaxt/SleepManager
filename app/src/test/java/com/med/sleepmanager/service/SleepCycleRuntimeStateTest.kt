@@ -39,6 +39,20 @@ class SleepCycleRuntimeStateTest {
     }
 
     @Test
+    fun screenOffSinceWake_survivesActionResetsUntilCleared() {
+        val state = SleepCycleRuntimeState().apply {
+            markScreenOff()
+            markActionsApplied()
+        }
+
+        state.clearActionsApplied()
+        assertTrue(state.screenOffSinceWake)
+
+        state.clearScreenOff()
+        assertFalse(state.screenOffSinceWake)
+    }
+
+    @Test
     fun skippedByConditions_canBeMarkedAndClearedIndependently() {
         val state = SleepCycleRuntimeState().apply {
             markActionsApplied()

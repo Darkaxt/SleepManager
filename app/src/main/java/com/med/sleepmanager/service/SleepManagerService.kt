@@ -739,6 +739,7 @@ class SleepManagerService : Service() {
                         SleepCycleStore.completeIfRestored(this@SleepManagerService)
                         finishDisableRestoreIfRequested()
                     }
+                    resumeSleepAfterHelperRestore()
                 }
             }
         }
@@ -1445,6 +1446,7 @@ class SleepManagerService : Service() {
             return
         }
 
+        sleepCycleRuntimeState.markScreenOff()
         behaviorHistory?.standby()
         if (AppPreferences.advancedDiagnosticsEnabled(this)) {
             DiagnosticsCycleStore.begin(this)
@@ -1455,7 +1457,54 @@ class SleepManagerService : Service() {
         helperNetworkRestoreHandoffState.clear()
         handler.removeCallbacks(closedLidScreenOnRecheckRunnable)
 
-        val existingCycle = SleepCycleStore.current(this)
+        continueScreenOff()
+    }
+
+    /**
+     * The screen went off before the Helper had answered the previous wake, so
+     * [onScreenOff] could only keep the old cycle. The radios are back on now;
+     * run the sleep that screen-off asked for.
+     */
+    private fun resumeSleepAfterHelperRestore() {
+        if (
+            !SleepWakePolicy.shouldResumeSleepAfterHelperRestore(
+                screenOffSinceWake = sleepCycleRuntimeState.screenOffSinceWake,
+                effectivelySleeping = isEffectivelySleepingNow(),
+                enabled = AppPreferences.isEnabled(this),
+                disableRestoreRequested = disableRestoreState.isRequested
+            )
+        ) {
+            return
+        }
+        Log.i(TAG, "Helper wake completed after a new Screen OFF -> sleeping again")
+        sleepCycleRuntimeState.clearActionsApplied()
+        continueScreenOff()
+    }
+
+    private fun continueScreenOff() {
+        var existingCycle = SleepCycleStore.current(this)
+        if (
+            SleepWakePolicy.shouldReopenRadioSleep(
+                cycleActive = existingCycle.active,
+                helperExpected = existingCycle.helperExpected,
+                helperRestored = existingCycle.helperRestored
+            )
+        ) {
+            val conditions = SleepConditionEvaluator.evaluate(this)
+            if (!conditions.met) {
+                val reason = conditions.failedReasons.joinToString(" · ")
+                Log.i(TAG, "Sleep actions skipped -> $reason")
+                DiagnosticsStateStore.recordEvent(this, "Sleep skipped → $reason")
+                return
+            }
+            existingCycle = SleepCycleStore.reopenHelperSleep(this)
+            Log.i(
+                TAG,
+                "Screen OFF -> cycle=${existingCycle.cycleId} still restores connectors; " +
+                    "requesting radio sleep again"
+            )
+        }
+
         if (sleepCycleRuntimeState.actionsApplied || existingCycle.active) {
             sleepCycleRuntimeState.markActionsApplied()
 
@@ -2417,6 +2466,7 @@ class SleepManagerService : Service() {
         // Advanced diagnostics run off the sleep/wake critical path.
         captureAdvancedDiagnostics(DiagnosticsCycleStore.PHASE_REAL_WAKE)
         sleepCycleRuntimeState.clearFalseWakeResleepPending()
+        sleepCycleRuntimeState.clearScreenOff()
         cancelNetworkReadyWait()
         raOfflineProxyCoordinator?.cancelSleepGate(
             clearPersistedState = true
