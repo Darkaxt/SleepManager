@@ -30,6 +30,7 @@ SYNCTHING_FORWARD_PORT=""
 SYNCTHING_PACKAGE=""
 
 mkdir -p "$REPORT_DIR"
+rm -rf "$REPORT_DIR/failure-state" "$REPORT_DIR/earlier-logcat.txt"
 
 adb_target() {
   "$ADB_BIN" -s "$SERIAL" "$@"
@@ -45,8 +46,28 @@ warn() {
   printf '⚠ %s\n' "$*"
 }
 
+# What a missed screen change needs: whether the app and its service were alive, and
+# which receiver, if any, the system was still waiting for.
+save_device_state() {
+  local dir="$REPORT_DIR/failure-state"
+  mkdir -p "$dir"
+  adb_target shell dumpsys activity broadcasts > "$dir/broadcasts.txt" 2>&1 || true
+  adb_target shell dumpsys activity services "$MAIN_PACKAGE" > "$dir/services.txt" 2>&1 || true
+  adb_target shell dumpsys activity processes "$MAIN_PACKAGE" > "$dir/processes.txt" 2>&1 || true
+  adb_target shell dumpsys power > "$dir/power.txt" 2>&1 || true
+  adb_target shell 'pidof com.med.sleepmanager; getprop ro.hw_timeout_multiplier; cat /proc/loadavg' \
+    > "$dir/process-and-load.txt" 2>&1 || true
+}
+
+# Keeps what a check is about to clear, so a failure can be traced past the last check.
+clear_log() {
+  adb_target logcat -d >> "$REPORT_DIR/earlier-logcat.txt" 2>/dev/null || true
+  adb_target logcat -c
+}
+
 fail() {
   printf '\n✗ %s\n' "$*" >&2
+  save_device_state
   adb_target logcat -d > "$REPORT_DIR/logcat-failure.txt" 2>/dev/null || true
   printf '%s\n' '--- Recent SleepManager / Helper logcat ---' >&2
   adb_target logcat -d 2>/dev/null \
@@ -237,6 +258,20 @@ run_config() {
   fi
 }
 
+service_in_foreground() {
+  adb_target shell dumpsys activity services "$MAIN_PACKAGE" 2>/dev/null \
+    | grep -q 'isForeground=true'
+}
+
+wait_service_foreground() {
+  local deadline=$((SECONDS + ${1:-10}))
+  while (( SECONDS < deadline )); do
+    service_in_foreground && return 0
+    sleep 1
+  done
+  return 1
+}
+
 start_manager() {
   local output
   local status
@@ -258,6 +293,8 @@ start_manager() {
     printf '%s\n' "$output" >&2
     fail "SleepManager process did not stay alive after launch"
   fi
+  # A live process alone does not handle screen changes; the service does.
+  wait_service_foreground 10 || fail "SleepManager's service is not running in the foreground"
 
   adb_target shell input keyevent 3 >/dev/null 2>&1 || true
   sleep 1
@@ -305,7 +342,7 @@ restart_manager_service() {
 
   [ "$status" -eq 0 ] || return 1
   printf '%s\n' "$output" | grep -q 'Status: ok' || return 1
-  wait_main_process_state running 10
+  wait_main_process_state running 10 && wait_service_foreground 10
 }
 
 current_cycle_id() {
@@ -319,7 +356,7 @@ prepare_scenario() {
   local mode="$1"
   wake_screen
   ensure_wifi_on || fail "Unable to enable Wi-Fi before '$mode' scenario"
-  adb_target logcat -c
+  clear_log
   run_config "$mode"
   start_manager
 }
@@ -616,7 +653,7 @@ if package_installed "$TAILSCALE_PACKAGE"; then
   fi
 fi
 
-adb_target logcat -c
+clear_log
 sleep_screen
 
 wait_cycle_active 12 || fail "Core cycle: SleepManager did not create a sleep transaction"
@@ -686,7 +723,7 @@ printf '\n%s\n' '--- Process / service recovery ---'
 prepare_scenario core
 wake_screen
 wait_cycle_inactive 5 || fail "Recovery awake: unexpected active sleep transaction before restart"
-adb_target logcat -c
+clear_log
 force_stop_main || fail "Recovery awake: unable to force-stop Main"
 restart_manager_service || fail "Recovery awake: unable to restart foreground service"
 power_is_awake || fail "Recovery awake: emulator was no longer awake after service restart"
@@ -696,7 +733,7 @@ pass "Service/process restart while awake preserves an inactive sleep transactio
 # Sleeping restart: persistent ownership and the original cycle must survive
 # Main process death while Helper keeps the radio sleep state.
 prepare_scenario core
-adb_target logcat -c
+clear_log
 sleep_screen
 wait_cycle_active 12 || fail "Recovery sleep: initial sleep transaction did not start"
 wait_wifi_state off 15 || fail "Recovery sleep: Wi-Fi did not enter sleep state"
@@ -723,7 +760,7 @@ pass "Sleeping process restart restores normally on real wake"
 # Pending wake recovery: wake while Main is dead, then restart Main. The startup
 # screen-state reconciliation must perform the missed Helper wake restore.
 prepare_scenario core
-adb_target logcat -c
+clear_log
 sleep_screen
 wait_cycle_active 12 || fail "Recovery pending wake: initial transaction did not start"
 wait_wifi_state off 15 || fail "Recovery pending wake: Wi-Fi did not enter sleep state"
@@ -749,7 +786,7 @@ fi
 if should_run grace; then
   printf '\n%s\n' '--- Grace period ---'
 prepare_scenario grace5
-adb_target logcat -c
+clear_log
 sleep_screen
 sleep 2
 cycle_active && fail "5 s grace: actions ran before the grace period elapsed"
@@ -761,7 +798,7 @@ sleep 1
 cycle_active && fail "5 s grace: early wake left an active transaction"
 pass "Wake before 5 s cancels pending sleep actions"
 
-adb_target logcat -c
+clear_log
 sleep_screen
 wait_cycle_active 8 || fail "5 s grace: actions did not run after expiry"
 wait_wifi_state off 15 || fail "5 s grace: Wi-Fi did not turn OFF after expiry"
@@ -776,7 +813,7 @@ if should_run custom; then
     warn "Custom delay skipped in emulator CI; validate the real 60 s alarm on physical Thor"
   else
     prepare_scenario custom60
-    adb_target logcat -c
+    clear_log
     sleep_screen
     sleep 2
     cycle_active && fail "Custom delay: actions ran before the 60 s delay expired"
@@ -795,7 +832,7 @@ if should_run conditions; then
 printf '\n%s\n' '--- Advanced sleep conditions ---'
 battery_unplug_level 20
 prepare_scenario battery50
-adb_target logcat -c
+clear_log
 sleep_screen
 wait_cycle_active 8 || fail "Battery <50% should allow sleep actions at 20%"
 pass "Battery level condition allows sleep below threshold"
@@ -803,12 +840,12 @@ restore_after_allowed_cycle
 
 battery_unplug_level 80
 prepare_scenario battery50
-adb_target logcat -c
+clear_log
 assert_blocked_sleep "Battery level >= threshold"
 
 battery_unplug_level 50
 prepare_scenario not_charging
-adb_target logcat -c
+clear_log
 sleep_screen
 wait_cycle_active 8 || fail "Not charging should allow sleep while unplugged"
 pass "Not charging condition allows sleep while unplugged"
@@ -817,7 +854,7 @@ restore_after_allowed_cycle
 battery_charging 50
 if battery_reports_ac_powered; then
   prepare_scenario not_charging
-  adb_target logcat -c
+  clear_log
   assert_blocked_sleep "Charging state"
 else
   warn "Emulator did not expose simulated AC charging; charging-block test skipped"
@@ -828,7 +865,7 @@ adb_target shell cmd power set-mode 1 >/dev/null 2>&1 || true
 sleep 1
 if power_saver_is_on; then
   prepare_scenario battery_saver_on
-  adb_target logcat -c
+  clear_log
   sleep_screen
   wait_cycle_active 8 || fail "Battery Saver ON condition should allow sleep while saver is ON"
   pass "Battery Saver ON condition allows sleep"
@@ -837,7 +874,7 @@ if power_saver_is_on; then
   adb_target shell cmd power set-mode 0 >/dev/null 2>&1 || true
   sleep 1
   prepare_scenario battery_saver_on
-  adb_target logcat -c
+  clear_log
   assert_blocked_sleep "Battery Saver OFF"
 else
   warn "Emulator cannot toggle Battery Saver; Battery Saver condition E2E skipped"
@@ -845,20 +882,20 @@ fi
 
 battery_unplug_level 50
 prepare_scenario schedule_inside
-adb_target logcat -c
+clear_log
 sleep_screen
 wait_cycle_active 8 || fail "Inside schedule should allow sleep actions"
 pass "Schedule allows actions inside configured window"
 restore_after_allowed_cycle
 
 prepare_scenario schedule_outside
-adb_target logcat -c
+clear_log
 assert_blocked_sleep "Outside schedule"
 
 if adb_target shell cmd power set-mode 1 >/dev/null 2>&1 && power_saver_is_on; then
   battery_unplug_level 20
   prepare_scenario combined
-  adb_target logcat -c
+  clear_log
   sleep_screen
   wait_cycle_active 8 || fail "Combined conditions should allow sleep when all are satisfied"
   pass "Combined Advanced conditions use AND semantics (all satisfied)"
@@ -866,7 +903,7 @@ if adb_target shell cmd power set-mode 1 >/dev/null 2>&1 && power_saver_is_on; t
 
   battery_unplug_level 80
   prepare_scenario combined
-  adb_target logcat -c
+  clear_log
   assert_blocked_sleep "Combined conditions with one failed condition"
 else
   warn "Combined condition E2E skipped because Battery Saver cannot be simulated"
