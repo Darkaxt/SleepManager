@@ -138,8 +138,12 @@ class RegressionTest {
 
         composeRule.onNodeWithTag("category_integrations").performScrollTo().performClick()
         composeRule.onNodeWithTag("app_integrations_card").assertIsDisplayed()
+        val tailscaleName =
+            TailscaleController.selectedPackage(targetContext)
+                ?.let { TailscaleController.displayName(targetContext, it) }
+                ?: "Tailscale / TailDNS"
         assertIntegrationToggleMatchesAvailability(
-            contentDescription = "Tailscale / TailDNS toggle",
+            contentDescription = "$tailscaleName toggle",
             available = TailscaleController.isInstalled(targetContext)
         )
         assertIntegrationToggleMatchesAvailability(
