@@ -6,6 +6,8 @@ import com.med.sleepmanager.rules.WirelessSetupRules
 internal enum class ActivityTimelineKind {
     SLEEP,
     WAKE,
+    /** Work that ends while the device sleeps, and belongs to that sleep. */
+    MAINTENANCE,
     PROTECTION,
     /** The charger was connected or removed during a sleep. */
     POWER,
@@ -138,7 +140,7 @@ internal object ActivityTimelineBuilder {
 
             message == "Sleep" ||
                 message.startsWith("Sleep →") ||
-                message.startsWith("Sleep skipped →") ||
+                message.startsWith("Sleep skipped →") ->
                 ActivityTimelineKind.SLEEP
 
             message.startsWith("Sleep power ") ||

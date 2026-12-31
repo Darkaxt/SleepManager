@@ -384,9 +384,6 @@
     <!-- What an app or a setting is doing right now -->
     <string name="live_connected">Connected</string>
     <string name="live_not_connected">Not connected</string>
-    <string name="live_active">Active</string>
-    <string name="live_paused">Paused</string>
-    <string name="live_syncing">Syncing</string>
     <string name="live_running">Running</string>
     <string name="live_stopped">Stopped</string>
     <string name="live_on">On now</string>

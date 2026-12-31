@@ -44,6 +44,7 @@ internal object ActivityEntries {
                             setOf(
                                 ActivityTimelineKind.PROTECTION,
                                 ActivityTimelineKind.POWER,
+                                ActivityTimelineKind.MAINTENANCE,
                                 ActivityTimelineKind.RECOVERY
                             )
                     val target =

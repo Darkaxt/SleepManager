@@ -60,9 +60,6 @@ private val LiveState.label: Int
         when (this) {
             LiveState.CONNECTED -> R.string.live_connected
             LiveState.NOT_CONNECTED -> R.string.live_not_connected
-            LiveState.MAPPING -> R.string.live_active
-            LiveState.PAUSED -> R.string.live_paused
-            LiveState.SYNCING -> R.string.live_syncing
             LiveState.RUNNING -> R.string.live_running
             LiveState.STOPPED -> R.string.live_stopped
             LiveState.ON -> R.string.live_on
