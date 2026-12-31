@@ -124,6 +124,15 @@ public final class HelperCyclePolicy {
         return justRequested(requestedAt, now, WIFI_REQUEST_FRESH_MS);
     }
 
+    /**
+     * When the Helper last turned a radio on, as saved after each attempt to
+     * restore. An attempt that did not turn it on, such as a retry for the
+     * other radio, leaves the time as it was.
+     */
+    public static long turnedOnAt(boolean acceptedNow, long savedAt, long now) {
+        return acceptedNow ? now : savedAt;
+    }
+
     private static boolean justRequested(long requestedAt, long now, long freshMs) {
         return requestedAt > 0L
                 && now >= requestedAt

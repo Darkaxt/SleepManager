@@ -571,29 +571,34 @@ open class SleepManagerHelperReceiver : BroadcastReceiver() {
         val wifiRestoreSuccess = !wifiRestoreRequired || wifiRestored
         val bluetoothRestoreSuccess = !bluetoothRestoreRequired || bluetoothRestored
         val restoreSuccess = wifiRestoreSuccess && bluetoothRestoreSuccess
-        // Kept across a retry that only Bluetooth still needs.
+        // Both are saved after every attempt: a retry may need only one radio.
+        val now = SystemClock.elapsedRealtime()
         val wifiTurnedOnAt =
-            if (wifiRestoreAttempted && wifiRestored) {
-                SystemClock.elapsedRealtime()
-            } else {
-                prefs.getLong(KEY_WIFI_TURNED_ON_AT, 0L)
-            }
+            HelperCyclePolicy.turnedOnAt(
+                wifiRestoreAttempted && wifiRestored,
+                prefs.getLong(KEY_WIFI_TURNED_ON_AT, 0L),
+                now
+            )
+        val bluetoothTurnedOnAt =
+            HelperCyclePolicy.turnedOnAt(
+                bluetoothRestoreAttempted && bluetoothRestored,
+                prefs.getLong(KEY_BT_TURNED_ON_AT, 0L),
+                now
+            )
 
         if (restoreSuccess) {
             prefs.edit()
                 .clear()
                 .putLong(KEY_LAST_RESTORED_CYCLE_ID, effectiveCycleId)
-                .putLong(
-                    KEY_BT_TURNED_ON_AT,
-                    if (bluetoothRestoreAttempted) SystemClock.elapsedRealtime() else 0L
-                )
                 .putLong(KEY_WIFI_TURNED_ON_AT, wifiTurnedOnAt)
+                .putLong(KEY_BT_TURNED_ON_AT, bluetoothTurnedOnAt)
                 .commit()
         } else {
             prefs.edit()
                 .putBoolean(KEY_WIFI_CHANGED, wifiChanged && !wifiRestoreSuccess)
                 .putBoolean(KEY_BT_CHANGED, bluetoothChanged && !bluetoothRestoreSuccess)
                 .putLong(KEY_WIFI_TURNED_ON_AT, wifiTurnedOnAt)
+                .putLong(KEY_BT_TURNED_ON_AT, bluetoothTurnedOnAt)
                 .commit()
         }
 

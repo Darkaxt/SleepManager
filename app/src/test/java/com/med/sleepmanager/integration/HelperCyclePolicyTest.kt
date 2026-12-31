@@ -131,6 +131,55 @@ class HelperCyclePolicyTest {
     }
 
     @Test
+    fun wifiRestoredFirst_isStillJustTurnedOnAfterTheRetryForBluetooth() {
+        val first = HelperCyclePolicy.turnedOnAt(true, 0L, 10_000L)
+        val afterRetry = HelperCyclePolicy.turnedOnAt(false, first, 11_000L)
+
+        assertEquals(10_000L, afterRetry)
+        assertEquals(true, HelperCyclePolicy.wifiJustTurnedOn(afterRetry, 12_999L))
+        assertEquals(false, HelperCyclePolicy.wifiJustTurnedOn(afterRetry, 13_000L))
+        // Bluetooth, which only the retry turned on, counts from the retry.
+        val bluetooth =
+            HelperCyclePolicy.turnedOnAt(
+                true,
+                HelperCyclePolicy.turnedOnAt(false, 0L, 10_000L),
+                11_000L
+            )
+        assertEquals(true, HelperCyclePolicy.bluetoothJustTurnedOn(bluetooth, 13_999L))
+    }
+
+    @Test
+    fun bluetoothRestoredFirst_isStillJustTurnedOnAfterTheRetryForWifi() {
+        val first = HelperCyclePolicy.turnedOnAt(true, 0L, 10_000L)
+        val afterRetry = HelperCyclePolicy.turnedOnAt(false, first, 11_000L)
+
+        assertEquals(10_000L, afterRetry)
+        assertEquals(true, HelperCyclePolicy.bluetoothJustTurnedOn(afterRetry, 12_999L))
+        assertEquals(false, HelperCyclePolicy.bluetoothJustTurnedOn(afterRetry, 13_000L))
+        val wifi =
+            HelperCyclePolicy.turnedOnAt(
+                true,
+                HelperCyclePolicy.turnedOnAt(false, 0L, 10_000L),
+                11_000L
+            )
+        assertEquals(true, HelperCyclePolicy.wifiJustTurnedOn(wifi, 13_999L))
+    }
+
+    @Test
+    fun aRadioThatWasOffBeforeTheFirstSleep_isNeverJustTurnedOn() {
+        val saved =
+            HelperCyclePolicy.turnedOnAt(
+                false,
+                HelperCyclePolicy.turnedOnAt(false, 0L, 1_000L),
+                2_000L
+            )
+
+        assertEquals(0L, saved)
+        assertEquals(false, HelperCyclePolicy.wifiJustTurnedOn(saved, 2_100L))
+        assertEquals(false, HelperCyclePolicy.bluetoothJustTurnedOn(saved, 2_100L))
+    }
+
+    @Test
     fun wifiThatWasOffBeforeTheFirstSleep_staysOff() {
         assertEquals(false, HelperCyclePolicy.wifiJustTurnedOn(0L, 400L))
         assertEquals(false, HelperCyclePolicy.wifiOnBeforeSleep(false, false, false, false))
