@@ -6,6 +6,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Lightweight append-only journal, independent of diagnostic logging and battery averages.
@@ -14,6 +18,11 @@ import java.time.ZoneId
 object BehaviorHistoryStore {
     @Volatile private var database: BehaviorHistoryDatabase? = null
 
+    private val changeCount = MutableStateFlow(0)
+
+    /** Moves each time the journal changes, so that an open chart can follow it. */
+    val changes: StateFlow<Int> = changeCount.asStateFlow()
+
     private fun database(context: Context): BehaviorHistoryDatabase =
         database ?: synchronized(this) {
             database ?: BehaviorHistoryDatabase(context.applicationContext).also { database = it }
@@ -21,11 +30,17 @@ object BehaviorHistoryStore {
 
     internal fun append(context: Context, observation: BehaviorObservation) {
         database(context).append(observation)
+        notifyChanged()
     }
 
     fun observations(context: Context): List<BehaviorObservation> = database(context).read()
 
-    fun clear(context: Context) = database(context).clearHistory()
+    fun clear(context: Context) {
+        database(context).clearHistory()
+        notifyChanged()
+    }
+
+    internal fun notifyChanged() = changeCount.update { it + 1 }
 }
 
 internal class BehaviorHistoryDatabase(

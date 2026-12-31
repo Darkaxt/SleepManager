@@ -12,6 +12,12 @@ internal enum class SleepTransitionHold {
 
     /** A new sleep waits until the previous wake has put the radios back. */
     RADIO_RESTORE_WAIT,
+
+    /** slot. finishes its transfers before the sleep actions start. */
+    SLOT_WAIT,
+
+    /** The RAOfflineProxy gate can end minutes after the screen turned off. */
+    LATE_RADIO_STEP,
     TAILSCALE_VERIFY;
 
     companion object {

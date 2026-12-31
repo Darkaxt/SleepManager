@@ -7,9 +7,10 @@ import org.json.JSONObject
 object EventHistoryStore {
     private const val PREFS = "event_history"
     private const val KEY_EVENTS = "events"
-    private const val STANDARD_MAX_STORED_EVENTS = 20
+    private const val STANDARD_MAX_STORED_EVENTS = 60
+    private const val STANDARD_DIAGNOSTIC_EVENTS = 20
     private const val MAX_STORED_EVENTS = 100
-    private const val DEFAULT_VISIBLE_EVENTS = 20
+    private const val DEFAULT_VISIBLE_EVENTS = 60
 
     data class Event(
         val timestamp: Long,
@@ -60,7 +61,7 @@ object EventHistoryStore {
             if (AppPreferences.advancedDiagnosticsEnabled(context)) {
                 MAX_STORED_EVENTS
             } else {
-                STANDARD_MAX_STORED_EVENTS
+                STANDARD_DIAGNOSTIC_EVENTS
             }
         return readAll(context).take(limit)
     }

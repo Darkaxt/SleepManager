@@ -1,17 +1,18 @@
 package com.med.sleepmanager.qs
 
-import android.content.ComponentName
 import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
+import com.med.sleepmanager.R
 import com.med.sleepmanager.data.AppPreferences
 import com.med.sleepmanager.data.DiagnosticsStateStore
-import com.med.sleepmanager.integration.HelperController
 import com.med.sleepmanager.device.RadioController
+import com.med.sleepmanager.integration.HelperController
 import com.med.sleepmanager.protection.ClosedLidAdmin
 import com.med.sleepmanager.protection.LidMonitor
 import com.med.sleepmanager.service.SleepManagerService
@@ -56,8 +57,8 @@ class SleepManagerTileService : TileService() {
         if (helperNeeded && !HelperController.isInstalled(this)) {
             Toast.makeText(
                 this,
-                "Helper required for Wi-Fi / Bluetooth.",
-                Toast.LENGTH_SHORT
+                R.string.tile_helper_needed,
+                Toast.LENGTH_LONG
             ).show()
             return
         }
@@ -69,8 +70,8 @@ class SleepManagerTileService : TileService() {
             if (!LidMonitor.isSupported() || !dpm.isAdminActive(admin)) {
                 Toast.makeText(
                     this,
-                    "Open SleepManager to finish closed-lid protection setup",
-                    Toast.LENGTH_SHORT
+                    R.string.tile_lid_needed,
+                    Toast.LENGTH_LONG
                 ).show()
                 return
             }
@@ -92,8 +93,8 @@ class SleepManagerTileService : TileService() {
             )
             Toast.makeText(
                 this,
-                "Unable to start SleepManager",
-                Toast.LENGTH_SHORT
+                R.string.tile_not_started,
+                Toast.LENGTH_LONG
             ).show()
         }
     }
@@ -113,6 +114,10 @@ class SleepManagerTileService : TileService() {
 
         tile.label = "SleepManager"
         tile.state = if (enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        // Not every firmware adds the state below the name by itself.
+        if (Build.VERSION.SDK_INT >= 29) {
+            tile.subtitle = getString(if (enabled) R.string.tile_on else R.string.tile_off)
+        }
         tile.updateTile()
     }
 

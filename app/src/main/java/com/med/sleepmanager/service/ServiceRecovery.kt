@@ -17,6 +17,9 @@ internal interface ServiceRecoveryHost {
     fun isEffectivelySleeping(): Boolean
     fun isPending(participantId: String): Boolean
 
+    /** Paused games: resumed on a real wake, kept paused while asleep, per GamePauseController. */
+    fun recoverPausedGames()
+
     /** Restores the RAOfflineProxy connector when its integration is no longer managed. */
     fun restoreRaOfflineProxyIfUnmanaged()
 
@@ -118,6 +121,8 @@ internal class ServiceRecoveryCoordinator(
     companion object {
         fun actions(host: ServiceRecoveryHost): Map<RecoveryActionKey, () -> Unit> =
             mapOf(
+                RecoveryActionKey(RestoreParticipants.PAUSED_GAMES, RecoveryEvent.CREATE) to
+                    host::recoverPausedGames,
                 RecoveryActionKey(RaOfflineProxyConnector.id, RecoveryEvent.CREATE) to
                     host::restoreRaOfflineProxyIfUnmanaged,
                 RecoveryActionKey(RestoreParticipants.BATTERY_SAVER, RecoveryEvent.CREATE_ENABLED) to

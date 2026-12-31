@@ -14,9 +14,12 @@ object SleepCycleStore {
     private const val KEY_HELPER_RESTORED = "helper_restored"
     private const val KEY_HELPER_CYCLE_ID = "helper_cycle_id"
     private const val KEY_HELPER_RESTORE_OUTSTANDING = "helper_restore_outstanding"
-    private const val KEY_WOKEN = "woken"
+    private const val KEY_OWED_HELPER_CYCLE_ID = "owed_helper_cycle_id"
+    private const val KEY_LAST_CYCLE_ID = "last_cycle_id"
+    private const val KEY_WOKEN_0_9_1_3 = "woken"
     private const val KEY_WIFI_MANAGED = "wifi_managed"
     private const val KEY_BLUETOOTH_MANAGED = "bluetooth_managed"
+    private const val KEY_WAKE_STARTED = "wake_started"
     private const val KEY_RESTORE_PROBLEM = "restore_problem"
     private const val CONNECTOR_PREFIX = "connector."
     private const val CONNECTOR_CHANGED_SUFFIX = ".changed"
@@ -36,23 +39,58 @@ object SleepCycleStore {
         val wifiManaged: Boolean,
         val bluetoothManaged: Boolean,
         /**
-         * The id the Helper knows this radio sleep by. The cycle id at first;
-         * [reopenSleep] replaces it, so answers to an earlier radio sleep
-         * of the same cycle are recognised as stale.
+         * The id the Helper knows this radio sleep by: the cycle id, except in
+         * a cycle saved by 0.9.1.3, which could give a second radio sleep of
+         * the same cycle an id of its own.
          */
         val helperCycleId: Long = cycleId,
         /** The Helper was asked to restore the radios and has not answered. */
         val helperRestoreOutstanding: Boolean = false,
-        /** A real wake has started restoring this cycle since its last sleep. */
-        val woken: Boolean = false
+        /** The device really woke up since; only restores are left. */
+        val wakeStarted: Boolean = false,
+        /**
+         * An earlier radio sleep that the Helper has not confirmed as restored,
+         * 0 when there is none. The Helper settles it when it accepts this
+         * cycle's sleep request; until then it is what a wake has to restore.
+         */
+        val owedHelperCycleId: Long = 0L
     ) {
         val helperRestoreNeeded: Boolean
-            get() = active && helperExpected && helperSleepRequested && !helperRestored
+            get() =
+                active && helperExpected && !helperRestored &&
+                    (helperSleepRequested || owedHelperCycleId != 0L)
+
+        /** The radio sleep that a wake asks the Helper to restore. */
+        val helperRestoreCycleId: Long
+            get() =
+                if (!helperSleepRequested && owedHelperCycleId != 0L) {
+                    owedHelperCycleId
+                } else {
+                    helperCycleId
+                }
+
+        /**
+         * The id a Helper answer must carry. While an earlier restore is owed,
+         * a wake answer is about that one, a sleep answer about this cycle.
+         */
+        fun helperAnswerCycleId(restore: Boolean): Long =
+            if (restore) helperRestoreCycleId else helperCycleId
+
+        /** The device woke before the Helper was asked to change anything. */
+        val helperNeverUsed: Boolean
+            get() =
+                active && helperExpected && !helperRestored && !helperRestoreNeeded
     }
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /**
+     * Apps that the previous sleep still has to restore stay on the list, with
+     * the state they had before it: the next wake restores them. The same goes
+     * for radios the Helper still owes. The cycle id is always higher than any
+     * earlier one, so a late Helper answer is recognised as stale.
+     */
     fun begin(
         context: Context,
         helperExpected: Boolean,
@@ -60,15 +98,32 @@ object SleepCycleStore {
         bluetoothManaged: Boolean
     ): Snapshot {
         val now = System.currentTimeMillis()
+        val before = current(context)
+        val owedHelperCycleId =
+            if (before.helperRestoreNeeded) before.helperRestoreCycleId else 0L
+        val helperInvolved = helperExpected || owedHelperCycleId != 0L
+        val cycleId = nextCycleId(now, before, prefs(context).getLong(KEY_LAST_CYCLE_ID, 0L))
+        val stillToRestore =
+            prefs(context).all.filterKeys { it.startsWith(CONNECTOR_PREFIX) }
         prefs(context).edit()
             .clear()
+            .apply {
+                stillToRestore.forEach { (key, value) ->
+                    when (value) {
+                        is Boolean -> putBoolean(key, value)
+                        is String -> putString(key, value)
+                    }
+                }
+            }
             .putBoolean(KEY_ACTIVE, true)
-            .putLong(KEY_CYCLE_ID, now)
+            .putLong(KEY_CYCLE_ID, cycleId)
+            .putLong(KEY_LAST_CYCLE_ID, cycleId)
             .putLong(KEY_STARTED_AT, now)
-            .putBoolean(KEY_HELPER_EXPECTED, helperExpected)
+            .putBoolean(KEY_HELPER_EXPECTED, helperInvolved)
             .putBoolean(KEY_HELPER_SLEEP_REQUESTED, false)
-            .putBoolean(KEY_HELPER_RESTORED, !helperExpected)
-            .putLong(KEY_HELPER_CYCLE_ID, now)
+            .putBoolean(KEY_HELPER_RESTORED, !helperInvolved)
+            .putLong(KEY_HELPER_CYCLE_ID, cycleId)
+            .putLong(KEY_OWED_HELPER_CYCLE_ID, owedHelperCycleId)
             .putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false)
             .putBoolean(KEY_WIFI_MANAGED, wifiManaged)
             .putBoolean(KEY_BLUETOOTH_MANAGED, bluetoothManaged)
@@ -78,6 +133,9 @@ object SleepCycleStore {
         DiagnosticsCycleStore.attachTransaction(context, snapshot)
         return snapshot
     }
+
+    internal fun nextCycleId(now: Long, before: Snapshot, lastCycleId: Long): Long =
+        maxOf(now, lastCycleId + 1, before.cycleId + 1, before.helperCycleId + 1)
 
     fun current(context: Context): Snapshot {
         val p = prefs(context)
@@ -94,11 +152,20 @@ object SleepCycleStore {
             helperCycleId = p.getLong(KEY_HELPER_CYCLE_ID, cycleId),
             helperRestoreOutstanding =
                 p.getBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false),
-            woken = p.getBoolean(KEY_WOKEN, false)
+            // 0.9.1.3 saved the same fact under its own name.
+            wakeStarted =
+                p.getBoolean(KEY_WAKE_STARTED, p.getBoolean(KEY_WOKEN_0_9_1_3, false)),
+            owedHelperCycleId = p.getLong(KEY_OWED_HELPER_CYCLE_ID, 0L)
         )
     }
 
     fun isActive(context: Context): Boolean = current(context).active
+
+    /** From here on, the cycle only waits for what is not restored yet. */
+    fun markWakeStarted(context: Context) {
+        if (!isActive(context)) return
+        prefs(context).edit().putBoolean(KEY_WAKE_STARTED, true).commit()
+    }
 
     fun markHelperSleepRequested(context: Context) {
         prefs(context).edit()
@@ -111,46 +178,29 @@ object SleepCycleStore {
         prefs(context).edit()
             .putBoolean(KEY_HELPER_RESTORED, true)
             .putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false)
+            .remove(KEY_OWED_HELPER_CYCLE_ID)
             .commit()
         DiagnosticsCycleStore.markHelperRestored(context)
     }
 
-    fun markWoken(context: Context) {
-        if (!isActive(context)) return
-        prefs(context).edit().putBoolean(KEY_WOKEN, true).commit()
+    /** The Helper settled an earlier radio sleep; this cycle's own one goes on. */
+    fun clearOwedHelperRestore(context: Context) {
+        prefs(context).edit().remove(KEY_OWED_HELPER_CYCLE_ID).commit()
+    }
+
+    /**
+     * The Helper refused this cycle's sleep request because it could not settle
+     * the earlier one first: that one is again what a wake has to restore.
+     */
+    fun markHelperSleepRefused(context: Context) {
+        if (current(context).owedHelperCycleId == 0L) return
+        prefs(context).edit().putBoolean(KEY_HELPER_SLEEP_REQUESTED, false).commit()
     }
 
     fun setHelperRestoreOutstanding(context: Context, outstanding: Boolean) {
         prefs(context).edit()
             .putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, outstanding)
             .commit()
-    }
-
-    /**
-     * The radios are back but a connector restore still keeps this cycle open,
-     * and the device sleeps again. Reopens the radio part of the same cycle, so
-     * the radio sleep is requested again and the next wake restores it. The
-     * connector records stay: they still describe the state before the first sleep.
-     */
-    fun reopenSleep(context: Context): Snapshot {
-        val now = System.currentTimeMillis()
-        val before = current(context)
-        prefs(context).edit()
-            .putLong(KEY_STARTED_AT, now)
-            .putBoolean(KEY_WOKEN, false)
-            .apply {
-                if (before.helperExpected) {
-                    putLong(KEY_HELPER_CYCLE_ID, maxOf(now, before.helperCycleId + 1))
-                    putBoolean(KEY_HELPER_RESTORE_OUTSTANDING, false)
-                    putBoolean(KEY_HELPER_SLEEP_REQUESTED, false)
-                    putBoolean(KEY_HELPER_RESTORED, false)
-                }
-            }
-            .commit()
-
-        val snapshot = current(context)
-        DiagnosticsCycleStore.attachTransaction(context, snapshot)
-        return snapshot
     }
 
     fun recordConnectorChange(
@@ -275,7 +325,13 @@ object SleepCycleStore {
     }
 
     fun clear(context: Context) {
-        prefs(context).edit().clear().commit()
+        // The last id stays, so a later cycle never repeats one the Helper knows.
+        val lastCycleId =
+            maxOf(prefs(context).getLong(KEY_LAST_CYCLE_ID, 0L), current(context).helperCycleId)
+        prefs(context).edit()
+            .clear()
+            .putLong(KEY_LAST_CYCLE_ID, lastCycleId)
+            .commit()
     }
 
     private fun connectorChangedKey(id: String) =

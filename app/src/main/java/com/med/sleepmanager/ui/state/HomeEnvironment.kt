@@ -1,14 +1,19 @@
 package com.med.sleepmanager.ui.state
 
+import android.app.AlarmManager
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.os.Build
 import androidx.compose.runtime.Immutable
 import com.med.sleepmanager.data.AppPreferences
 import com.med.sleepmanager.data.SleepCycleStore
+import com.med.sleepmanager.device.BackgroundCleaning
+import com.med.sleepmanager.device.DuraSpeed
 import com.med.sleepmanager.device.RadioController
 import com.med.sleepmanager.integration.HelperController
 import com.med.sleepmanager.integration.HelperWifiControlAccess
 import com.med.sleepmanager.integration.RaOfflineProxyController
+import com.med.sleepmanager.integration.SlotController
 import com.med.sleepmanager.integration.SyncthingController
 import com.med.sleepmanager.integration.TailscaleController
 import com.med.sleepmanager.protection.ClosedLidAdmin
@@ -46,13 +51,20 @@ internal data class HomeEnvironment(
     val raOfflineProxyControlPermission: Boolean,
     val raOfflineProxyRuntimePermissionSupported: Boolean,
     val raOfflineProxyBatteryUnrestricted: Boolean,
+    /** slot. is installed and can say whether it is busy. */
+    val slotAvailable: Boolean = false,
     val closedLidProtectionSupported: Boolean,
     val closedLidPowerSupported: Boolean,
     val closedLidAdminActive: Boolean,
     val restoreProblem: String?,
     val availableUpdate: UpdateInfo?,
     val cachedHelperUpdate: HelperUpdateInfo?,
-    val updateNotificationsAllowed: Boolean
+    val updateNotificationsAllowed: Boolean,
+    val backgroundCleaning: BackgroundCleaning.State? = null,
+    val duraSpeed: DuraSpeed.State = DuraSpeed.State.ABSENT,
+    val exactAlarmsAllowed: Boolean = true,
+    /** Chosen to be closed, then uninstalled: kept in case they come back. */
+    val missingAppsToClose: Set<String> = emptySet()
 ) {
     val radioBackendAvailable: Boolean
         get() = directRadioAvailable || helperInstalled
@@ -119,13 +131,24 @@ internal data class HomeEnvironment(
                         RaOfflineProxyController.canRequestControlPermission(context),
                 raOfflineProxyBatteryUnrestricted =
                     raInstalled && RaOfflineProxyController.isBatteryUnrestricted(context),
+                slotAvailable = SlotController.available(context),
                 closedLidProtectionSupported = LidMonitor.isSupported(),
                 closedLidPowerSupported = PmicPowerButtonMonitor.isSupported(),
                 closedLidAdminActive = isClosedLidAdminActive(context),
                 restoreProblem = SleepCycleStore.restoreProblem(context),
                 availableUpdate = UpdateChecker.cachedUpdate(context),
                 cachedHelperUpdate = UpdateChecker.cachedHelperUpdate(context),
-                updateNotificationsAllowed = UpdateNotifier.notificationsAllowed(context)
+                updateNotificationsAllowed = UpdateNotifier.notificationsAllowed(context),
+                backgroundCleaning = BackgroundCleaning.state(context),
+                duraSpeed = DuraSpeed.state(context),
+                exactAlarmsAllowed =
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                        context.getSystemService(AlarmManager::class.java)
+                            ?.canScheduleExactAlarms() == true,
+                missingAppsToClose =
+                    AppPreferences.closeAppsDuringSleep(context).filterTo(mutableSetOf()) {
+                        context.packageManager.getLaunchIntentForPackage(it) == null
+                    }
             )
         }
 

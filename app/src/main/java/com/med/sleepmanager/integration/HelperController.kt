@@ -7,9 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.util.Log
 import android.os.Build
 import android.os.PowerManager
+import android.util.Log
 import com.med.sleepmanager.protocol.HelperProtocol
 
 data class HelperWifiControlAccess(

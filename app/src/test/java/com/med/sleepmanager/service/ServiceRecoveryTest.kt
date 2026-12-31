@@ -22,9 +22,9 @@ import org.junit.Test
  * Characterization of service process-death recovery. The expected effects
  * come from the hand-wired recovery of 0.8.0.12 (SleepManagerService.onCreate,
  * recoverOwnedDeviceControls, recoverInterruptedSleepWifiMaintenance and
- * onDestroy), minus the BasicSync and Key Mapper steps of the integrations
- * removed after 0.8.0.13; [previousHandWiredRecovery] restates that code over
- * the same inputs and every combination is compared against production.
+ * onDestroy), minus the steps of integrations removed after 0.8.0.13 and plus
+ * the paused games of 1.0.0; [previousHandWiredRecovery] restates that code
+ * over the same inputs and every combination is compared against production.
  */
 class ServiceRecoveryTest {
     private data class Scenario(
@@ -45,6 +45,10 @@ class ServiceRecoveryTest {
         override fun isRealWake() = scenario.realWake
         override fun isEffectivelySleeping() = scenario.sleeping
         override fun isPending(participantId: String) = participantId in scenario.pending
+
+        override fun recoverPausedGames() {
+            effects += "${RestoreParticipants.PAUSED_GAMES}:recover"
+        }
 
         override fun restoreRaOfflineProxyIfUnmanaged() {
             // restorePendingRaOfflineProxyImmediately: no disable is requested
@@ -92,6 +96,8 @@ class ServiceRecoveryTest {
         val helper = RestoreParticipants.HELPER in s.pending
         when (event) {
             RecoveryEvent.CREATE -> {
+                // A paused game comes back first, whatever the screen does.
+                out += "${RestoreParticipants.PAUSED_GAMES}:recover"
                 // maybeRestoreDisabledRaOfflineProxyState()
                 if (s.realWake) out += "${RaOfflineProxyConnector.id}:restore-if-unmanaged"
             }
@@ -173,8 +179,11 @@ class ServiceRecoveryTest {
             ),
             production(RecoveryEvent.CREATE_ENABLED, asleep)
         )
-        // Nothing is restored while still asleep.
-        assertEquals(emptyList<String>(), production(RecoveryEvent.CREATE, asleep))
+        // Only the paused games are looked at while still asleep.
+        assertEquals(
+            listOf("${RestoreParticipants.PAUSED_GAMES}:recover"),
+            production(RecoveryEvent.CREATE, asleep)
+        )
         // onDestroy never resumes the RAOfflineProxy gate: Direct radio wins.
         assertEquals(
             listOf("${RestoreParticipants.DIRECT_RADIO}:reapply@${RecoveryEvent.DESTROY_ENABLED}"),
@@ -191,7 +200,10 @@ class ServiceRecoveryTest {
             helperWifiManagedAndInstalled = true
         )
         assertEquals(
-            listOf("${RaOfflineProxyConnector.id}:restore-if-unmanaged"),
+            listOf(
+                "${RestoreParticipants.PAUSED_GAMES}:recover",
+                "${RaOfflineProxyConnector.id}:restore-if-unmanaged"
+            ),
             production(RecoveryEvent.CREATE, awake)
         )
         assertEquals(
@@ -261,7 +273,8 @@ class ServiceRecoveryTest {
             CREATE_ENABLED to RESTORE_OR_REAPPLY,
             SCREEN_STATE_REPLAY to REPLAY_SCREEN_STATE
         ),
-        RestoreParticipants.CHARGING_SEPARATION to mapOf(CREATE_ENABLED to RESTORE_OR_REAPPLY)
+        RestoreParticipants.CHARGING_SEPARATION to mapOf(CREATE_ENABLED to RESTORE_OR_REAPPLY),
+        RestoreParticipants.PAUSED_GAMES to mapOf(CREATE to RESTORE_OR_REAPPLY)
     )
 
     @Test
@@ -285,6 +298,7 @@ class ServiceRecoveryTest {
         assertEquals(
             mapOf(
                 CREATE to listOf(
+                    RestoreParticipants.PAUSED_GAMES,
                     RaOfflineProxyConnector.id
                 ),
                 // Device controls first, then the first-match sleep re-apply

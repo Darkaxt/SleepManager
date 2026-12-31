@@ -1,15 +1,21 @@
 # Battery Statistics
 
-SleepManager tracks battery behavior during sleep sessions and provides both recent and long-term standby information.
+The **Stats** page starts with the battery level, the standby time left and three key figures. Everything else is under **Details**.
 
-- **Last Sleep** — shows the battery change during the most recent sleep session, along with its duration and drain rate.
-- **Measured mAh** — when Android exposes charge-counter data, SleepManager can estimate the actual amount of battery used during sleep.
-- **Battery Health** — compares reported full-charge capacity with battery design capacity when Android exposes trustworthy values; suspect readings are shown as unavailable rather than as a misleading percentage.
-- **Deep Sleep** — shows how much of the sleep session the device spent in deep sleep.
-- **7-Day Average** — calculates the average sleep drain rate from eligible recent sleep sessions.
-- **Estimated Standby** — estimates how long the device could remain in standby based on the measured average drain.
-- **Best / Worst Drain** — shows the best and worst measured standby drain rates from eligible sessions.
+- **Last sleep** — how long the most recent sleep lasted.
+- **Deep sleep** — how much of your sleeps was spent in deep sleep, on average over the last 7 days.
+- **Sleep drain** — the average battery used per hour over the last 7 days.
+- **Best, Average, Worst** — the sleep drain of your long sleeps.
+- **Capacity** — the estimated capacity of the battery, in mAh.
+- **Health** — compares that capacity with the design capacity when Android gives trustworthy values. A suspect reading is shown as unavailable rather than as a misleading percentage.
+- **Full standby** — how long a full battery could last asleep, based on the average drain.
 
-Short sleep sessions still appear in **Last Sleep**, but only non-charging sleep sessions of at least **3 hours** are used for long-term averages and standby estimates.
+Only sleeps of at least **3 hours** without charging count for averages and standby times.
 
-When more precise battery data is available, SleepManager uses it automatically.
+## Battery history
+
+The chart shows the battery level over the last **24 hours** or **7 days**. Charging is in green, and a band shows when the device was awake or asleep. Slide a finger across the chart, or press **A** then left and right with a controller, to see a period in detail: battery change, closed lid, external display and blocked false wakes. History stays on your device.
+
+## Sleep report
+
+After a sleep of at least 10 minutes, **Home** and **Activity** show how much of it was deep sleep and how much battery was used. If an app kept the device awake, SleepManager names it. After a sleep on the charger, Home shows how much the battery gained.

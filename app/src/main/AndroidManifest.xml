@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <permission
         android:name="com.med.sleepmanager.permission.CONTROL_HELPER"
@@ -21,6 +22,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+    <!-- Battery Saver during sleep, only if the user grants it from the firmware or a computer. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
     <uses-permission android:name="com.raofflineproxy.permission.CONTROL_PROXY" />
 
     <queries>
@@ -32,7 +38,22 @@
         <package android:name="com.tailscale.ipn" />
         <package android:name="io.github.darkaxt.taildns" />
         <package android:name="com.raofflineproxy" />
+        <package android:name="com.odin.gameassistant" />
+        <package android:name="com.mediatek.duraspeed" />
+        <package android:name="com.anbanic.rgsettings" />
+        <package android:name="com.ayaneo.home" />
         <provider android:authorities="com.raofflineproxy.config" />
+        <provider android:authorities="fyi.slot.konkr.sleep" />
+        <provider android:authorities="fyi.slot.konkr.beta.sleep" />
+        <!-- Tell games and emulators apart from launchers when pausing them. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application
@@ -46,13 +67,23 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true"
-            android:excludeFromRecents="true">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Invisible and private; only opened for a moment after wake. -->
+        <activity
+            android:name=".FullScreenRestoreActivity"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:taskAffinity="${applicationId}.fullscreen"
+            android:theme="@style/Theme.SleepManager.Invisible" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -88,7 +119,7 @@
         <service
             android:name=".qs.SleepManagerTileService"
             android:exported="true"
-            android:icon="@drawable/ic_shield"
+            android:icon="@drawable/ic_notification_sleepmanager"
             android:label="SleepManager"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

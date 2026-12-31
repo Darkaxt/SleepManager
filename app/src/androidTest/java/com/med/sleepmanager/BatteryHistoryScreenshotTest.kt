@@ -8,7 +8,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -60,6 +59,7 @@ class BatteryHistoryScreenshotTest {
             Regex("Night mode: (\\w+)").find(shell("cmd uimode night"))?.groupValues?.get(1) ?: "no"
         shell("wm size 1600x2200")
         shell("wm density 320")
+        composeRule.activityRule.scenario.awaitDisplay(densityDpi = 320)
     }
 
     @After
@@ -206,9 +206,13 @@ class BatteryHistoryScreenshotTest {
 
     private fun open(dark: Boolean) {
         shell("cmd uimode night ${if (dark) "yes" else "no"}")
+        AppPreferences.setSetupComplete(context, true)
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("Stats").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(hasTestTag("nav_stats")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("nav_stats").performClick()
         composeRule.waitForIdle()
         waitForChart()
         list().performScrollToNode(hasTestTag("history_card"))

@@ -14,7 +14,6 @@ import com.med.sleepmanager.integration.HelperController
 import com.med.sleepmanager.service.SleepManagerService
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue

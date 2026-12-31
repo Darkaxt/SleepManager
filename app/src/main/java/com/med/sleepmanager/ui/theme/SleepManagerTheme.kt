@@ -9,10 +9,13 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
+import com.med.sleepmanager.rules.TextSizeRules
 
 private val SleepManagerLight = lightColorScheme(
     primary = Color(0xFF2A4174),
@@ -94,9 +97,30 @@ private val AppTypography = Typography(
     labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
 )
 
+private val LargerTypography = AppTypography.copy(
+    titleSmall = TextStyle(fontSize = 17.sp, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
+    bodySmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
+    labelLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
+    labelMedium = TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
+)
+
+private val LocalLargerText = staticCompositionLocalOf { false }
+
+/** The page names in the menu. */
+internal val navigationLabel: TextStyle
+    @Composable
+    get() =
+        if (LocalLargerText.current) {
+            MaterialTheme.typography.labelMedium
+        } else {
+            MaterialTheme.typography.labelSmall
+        }
+
 @Composable
 fun SleepManagerTheme(
     useSystemColors: Boolean = false,
+    largerText: Boolean = TextSizeRules.needsLargerText(Build.MODEL),
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -111,9 +135,11 @@ fun SleepManagerTheme(
         else -> SleepManagerLight
     }
 
-    MaterialTheme(
-        colorScheme = colors,
-        typography = AppTypography,
-        content = content
-    )
+    CompositionLocalProvider(LocalLargerText provides largerText) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = if (largerText) LargerTypography else AppTypography,
+            content = content
+        )
+    }
 }

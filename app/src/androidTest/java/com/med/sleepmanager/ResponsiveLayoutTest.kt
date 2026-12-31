@@ -1,26 +1,25 @@
 package com.med.sleepmanager
 
 import android.os.ParcelFileDescriptor
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.med.sleepmanager.data.AppPreferences
 import java.io.FileInputStream
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** The same pages on every screen shape SleepManager is used on. */
 @RunWith(AndroidJUnit4::class)
 class ResponsiveLayoutTest {
 
@@ -30,192 +29,80 @@ class ResponsiveLayoutTest {
     private val instrumentation
         get() = InstrumentationRegistry.getInstrumentation()
 
+    @Before
+    fun finishSetup() {
+        AppPreferences.setSetupComplete(instrumentation.targetContext, true)
+    }
+
     @After
     fun resetDisplay() {
         shell("wm size reset")
         shell("wm density reset")
+        AppPreferences.setSetupComplete(instrumentation.targetContext, false)
     }
 
     @Test
-    fun compact360dp_portrait_keepsCoreUiReadable() {
-        verifyCompactProfile(
-            widthPx = 945,
-            heightPx = 2100,
-            densityDpi = 420
-        )
-    }
+    fun phone360dp_portrait() = verify(945, 2100, 420, sideMenu = false)
 
     @Test
-    fun compact411dp_portrait_keepsCoreUiReadable() {
-        verifyCompactProfile(
-            widthPx = 1080,
-            heightPx = 2400,
-            densityDpi = 420
-        )
-    }
+    fun phone411dp_portrait() = verify(1080, 2400, 420, sideMenu = false)
 
     @Test
-    fun medium600dp_portrait_keepsCoreUiReadable() {
-        applyDisplay(
-            widthPx = 1200,
-            heightPx = 1920,
-            densityDpi = 320
-        )
-
-        composeRule.onNodeWithTag("top_app_title").assertIsDisplayed()
-        composeRule.onNodeWithTag("compact_side_rail").assertIsDisplayed()
-        assertBatteryShape()
-        assertIntegrationsReadable()
-    }
+    fun tablet600dp_portrait() = verify(1200, 1920, 320, sideMenu = true)
 
     @Test
-    fun landscape720dp_keepsCoreUiReadable() {
-        applyDisplay(
-            widthPx = 1440,
-            heightPx = 900,
-            densityDpi = 320
-        )
-
-        composeRule.onNodeWithTag("top_app_title").assertIsDisplayed()
-        composeRule.onNodeWithTag("compact_side_rail").assertIsDisplayed()
-        assertBatteryShape()
-        assertIntegrationsReadable()
-    }
+    fun handheld16by9() = verify(1920, 1080, 370, sideMenu = true)
 
     @Test
-    fun shortLandscape_quickSetupGuidanceIsReadable() {
-        applyDisplay(
-            widthPx = 1280,
-            heightPx = 960,
-            densityDpi = 360
-        )
-
-        composeRule.onNodeWithTag("main_list")
-            .performScrollToNode(hasTestTag("quick_setup_card"))
-        composeRule.onNodeWithTag("quick_setup_card")
-            .assertIsDisplayed()
-        composeRule.onNodeWithText(
-            "Tap “Enable SleepManager”, choose what it should manage while the device sleeps, then tap “Finish setup” at the bottom."
-        )
-            .assertIsDisplayed()
-    }
+    fun handheld4by3() = verify(1280, 960, 320, sideMenu = true)
 
     @Test
-    fun advancedPage_showsSleepConditionsWithoutSyncBehavior() {
-        applyDisplay(
-            widthPx = 1440,
-            heightPx = 900,
-            densityDpi = 320
-        )
-
-        composeRule.onNodeWithContentDescription("Advanced settings")
-            .performClick()
-        composeRule.waitForIdle()
-
-        // The removed sync behavior section must stay gone.
-        composeRule.onNodeWithText("Advanced sync behavior")
-            .assertDoesNotExist()
-        composeRule.onNodeWithText("Periodic sync while sleeping")
-            .assertDoesNotExist()
-        composeRule.onNodeWithText("Sync then stop on sleep & wake")
-            .assertDoesNotExist()
-
-        // The duplicate Advanced Custom Delay section is intentionally gone.
-        composeRule.onNodeWithTag("main_list")
-            .performScrollToNode(hasText("Conditions"))
-        composeRule.onNodeWithText("Conditions")
-            .assertIsDisplayed()
-        composeRule.onNodeWithText("Use custom delay").assertDoesNotExist()
-    }
+    fun handheldSquare() = verify(960, 960, 320, sideMenu = false)
 
     @Test
-    fun switchingToStats_doesNotReuseHomeScrollPosition() {
-        applyDisplay(
-            widthPx = 1440,
-            heightPx = 900,
-            densityDpi = 320
-        )
+    fun handheldSmall4by3() = verify(960, 720, 320, sideMenu = false)
 
-        composeRule.onNodeWithTag("main_list")
-            .performScrollToNode(hasText("App integrations"))
-        composeRule.onNodeWithText("Stats")
-            .performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithText("Battery")
-            .assertIsDisplayed()
-    }
-
-    private fun verifyCompactProfile(
-        widthPx: Int,
-        heightPx: Int,
-        densityDpi: Int
-    ) {
+    private fun verify(widthPx: Int, heightPx: Int, densityDpi: Int, sideMenu: Boolean) {
         applyDisplay(widthPx, heightPx, densityDpi)
 
         composeRule.onNodeWithTag("top_app_title").assertIsDisplayed()
+        composeRule.onNodeWithTag("last_sleep").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_options").performScrollTo().assertIsDisplayed()
+        val shown = if (sideMenu) "side_navigation" else "bottom_navigation"
+        val hidden = if (sideMenu) "bottom_navigation" else "side_navigation"
+        composeRule.onNodeWithTag(shown).assertIsDisplayed()
+        composeRule.onNodeWithTag(hidden).assertDoesNotExist()
 
-        // Phones should not surrender 64dp to a permanent navigation rail.
-        // The drawer entry point must remain visible instead.
-        composeRule.onNodeWithTag("compact_side_rail").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("Open navigation")
-            .assertIsDisplayed()
+        listOf("about", "activity_log", "stats", "sleep", "home").forEach { page ->
+            // Only the side menu scrolls, on very low screens.
+            val item = composeRule.onNodeWithTag("nav_$page")
+            if (sideMenu) item.performScrollTo()
+            item.assertIsDisplayed()
+        }
+        val widths =
+            listOf("home", "sleep", "stats", "activity_log", "about").map { page ->
+                composeRule.onNodeWithTag("nav_$page").fetchSemanticsNode().boundsInRoot.width
+            }
+        assertEquals("Every page has the same room in the menu", widths.max(), widths.min(), 2f)
 
-        assertBatteryShape()
-        assertIntegrationsReadable()
+        composeRule.onNodeWithTag("nav_sleep").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("category_conditions").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("delay_increase").performScrollTo().assertIsDisplayed()
+        val value = composeRule.onNodeWithTag("delay_value").fetchSemanticsNode().boundsInRoot
+        assertTrue("The delay wraps into a narrow column: $value", value.width > value.height)
     }
 
-    private fun assertBatteryShape() {
-        composeRule.onNodeWithTag("main_list")
-            .performScrollToNode(hasTestTag("battery_gauge"))
-
-        val bounds = composeRule
-            .onNodeWithTag("battery_gauge_body", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .boundsInRoot
-
-        assertTrue(
-            "Battery gauge should stay recognizably horizontal; " +
-                "was ${bounds.width}x${bounds.height}",
-            bounds.width >= bounds.height * 2.4f
-        )
-    }
-
-    private fun assertIntegrationsReadable() {
-        val list = composeRule.onNodeWithTag("main_list")
-        list.performScrollToNode(hasText("App integrations"))
-        composeRule.onNodeWithText("App integrations").assertIsDisplayed()
-
-        assertTextIsNotCrushed("integration_title_Syncthing‑Fork")
-        assertTextIsNotCrushed("integration_title_Tailscale / TailDNS")
-        assertTextIsNotCrushed("integration_title_RAOfflineProxy")
-    }
-
-    private fun assertTextIsNotCrushed(tag: String) {
-        val node = composeRule.onNodeWithTag(tag, useUnmergedTree = true)
-        node.performScrollTo()
-
-        val bounds: Rect = node
-            .fetchSemanticsNode()
-            .boundsInRoot
-
-        assertTrue(
-            "$tag is wrapping into an unusably narrow column: " +
-                "${bounds.width}x${bounds.height}",
-            bounds.width >= bounds.height * 1.25f
-        )
-    }
-
-    private fun applyDisplay(
-        widthPx: Int,
-        heightPx: Int,
-        densityDpi: Int
-    ) {
-        shell("wm size ${widthPx}x${heightPx}")
+    private fun applyDisplay(widthPx: Int, heightPx: Int, densityDpi: Int) {
+        shell("wm size ${widthPx}x$heightPx")
         shell("wm density $densityDpi")
+        composeRule.activityRule.scenario.awaitDisplay(densityDpi)
 
         composeRule.activityRule.scenario.recreate()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("quick_options").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.waitForIdle()
     }
 

@@ -26,6 +26,7 @@ class SleepManagerApplication : Application(), DefaultLifecycleObserver {
     override fun onStart(owner: LifecycleOwner) {
         networkWait?.cancel()
         networkWait = null
+        if (FullScreenRestoreActivity.isShowing) return
         if (!AppPreferences.automaticUpdateChecks(this)) return
 
         // Wi-Fi may still be reconnecting after wake. Listen briefly rather than

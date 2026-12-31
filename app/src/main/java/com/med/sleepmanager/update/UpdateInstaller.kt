@@ -7,11 +7,15 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.med.sleepmanager.rules.UpdateFlowRules
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+
+/** What to tell the user; the exact cause goes to the system log. */
+enum class UpdateFailureReason { OFFLINE, DOWNLOAD, NOT_NEWER, INVALID_FILE, NO_DIRECT_DOWNLOAD }
 
 sealed class UpdateDownloadResult {
     data class Success(
@@ -22,6 +26,7 @@ sealed class UpdateDownloadResult {
 
     data class Failure(
         val message: String,
+        val reason: UpdateFailureReason = UpdateFailureReason.INVALID_FILE,
         val cause: Throwable? = null
     ) : UpdateDownloadResult()
 }
@@ -40,7 +45,8 @@ object UpdateInstaller {
 
     fun downloadAndVerify(
         context: Context,
-        update: UpdateInfo
+        update: UpdateInfo,
+        onProgress: (Int?) -> Unit = {}
     ): UpdateDownloadResult =
         downloadAndVerifyTarget(
             context = context,
@@ -51,12 +57,14 @@ object UpdateInstaller {
             expectedPackage = EXPECTED_PACKAGE,
             installedPackage = context.packageName,
             allowFreshInstall = false,
-            fileName = "SleepManager-${update.versionName}.apk"
+            fileName = "SleepManager-${update.versionName}.apk",
+            onProgress = onProgress
         )
 
     fun downloadAndVerifyHelper(
         context: Context,
-        update: HelperUpdateInfo
+        update: HelperUpdateInfo,
+        onProgress: (Int?) -> Unit = {}
     ): UpdateDownloadResult =
         downloadAndVerifyTarget(
             context = context,
@@ -67,7 +75,8 @@ object UpdateInstaller {
             expectedPackage = EXPECTED_HELPER_PACKAGE,
             installedPackage = EXPECTED_HELPER_PACKAGE,
             allowFreshInstall = true,
-            fileName = "SleepManager-Helper-${update.versionName}.apk"
+            fileName = "SleepManager-Helper-${update.versionName}.apk",
+            onProgress = onProgress
         )
 
     private fun downloadAndVerifyTarget(
@@ -79,15 +88,18 @@ object UpdateInstaller {
         expectedPackage: String,
         installedPackage: String,
         allowFreshInstall: Boolean,
-        fileName: String
+        fileName: String,
+        onProgress: (Int?) -> Unit
     ): UpdateDownloadResult {
         apkUrl
             ?: return UpdateDownloadResult.Failure(
-                "Direct download is unavailable for this release."
+                "Direct download is unavailable for this release.",
+                UpdateFailureReason.NO_DIRECT_DOWNLOAD
             )
         expectedSha
             ?: return UpdateDownloadResult.Failure(
-                "This release does not include a trusted SHA-256 digest."
+                "This release does not include a trusted SHA-256 digest.",
+                UpdateFailureReason.NO_DIRECT_DOWNLOAD
             )
 
         if (
@@ -98,14 +110,16 @@ object UpdateInstaller {
 
         if (!ValidatedNetworkAwaiter.await(context, NETWORK_WAIT_MS)) {
             return UpdateDownloadResult.Failure(
-                "No validated Internet connection yet. Connect to a network and retry."
+                "No validated Internet connection yet.",
+                UpdateFailureReason.OFFLINE
             )
         }
 
         val updateDir = File(context.cacheDir, "updates")
         if (!updateDir.exists() && !updateDir.mkdirs()) {
             return UpdateDownloadResult.Failure(
-                "Unable to create the update download folder."
+                "Unable to create the update download folder.",
+                UpdateFailureReason.DOWNLOAD
             )
         }
 
@@ -114,7 +128,7 @@ object UpdateInstaller {
         partialFile.delete()
 
         return try {
-            val actualSha = downloadApkWithRetry(apkUrl, partialFile)
+            val actualSha = downloadApkWithRetry(apkUrl, partialFile, onProgress)
             if (!actualSha.equals(expectedSha, ignoreCase = true)) {
                 partialFile.delete()
                 return UpdateDownloadResult.Failure(
@@ -152,6 +166,7 @@ object UpdateInstaller {
             partialFile.delete()
             UpdateDownloadResult.Failure(
                 message = t.message ?: "Unable to download the update.",
+                reason = UpdateFailureReason.DOWNLOAD,
                 cause = t
             )
         }
@@ -159,13 +174,14 @@ object UpdateInstaller {
 
     private fun downloadApkWithRetry(
         url: String,
-        destination: File
+        destination: File,
+        onProgress: (Int?) -> Unit
     ): String {
         var lastFailure: Throwable? = null
         repeat(DOWNLOAD_ATTEMPTS) { attempt ->
             destination.delete()
             try {
-                return downloadApk(url, destination)
+                return downloadApk(url, destination, onProgress)
             } catch (error: Throwable) {
                 lastFailure = error
                 if (
@@ -189,7 +205,11 @@ object UpdateInstaller {
             Regex("HTTP 5\\d\\d").containsMatchIn(message)
     }
 
-    private fun downloadApk(url: String, destination: File): String {
+    private fun downloadApk(
+        url: String,
+        destination: File,
+        onProgress: (Int?) -> Unit
+    ): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
@@ -227,6 +247,7 @@ object UpdateInstaller {
                         }
                         digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
+                        onProgress(UpdateFlowRules.percent(totalBytes, declaredSize))
                     }
                     output.fd.sync()
                 }
@@ -290,7 +311,8 @@ object UpdateInstaller {
             downloadedVersionCode <= installedInfo.longVersionCode
         ) {
             return UpdateDownloadResult.Failure(
-                "Downloaded APK is not newer than the installed build."
+                "Downloaded APK is not newer than the installed build.",
+                UpdateFailureReason.NOT_NEWER
             )
         }
 

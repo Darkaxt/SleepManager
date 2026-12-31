@@ -13,6 +13,20 @@ import org.junit.Test
 
 class RaOfflineProxyPolicyTest {
     @Test
+    fun theWaitNeverLastsLongerThanItsLimit() {
+        val limit = RaOfflineProxyPolicy.MAX_SLEEP_WAIT_MS
+        val start = 1_000_000L
+        fun remaining(now: Long) = RaOfflineProxyPolicy.remainingSleepWaitMs(start, now)
+
+        assertEquals(limit, remaining(start))
+        assertEquals(limit - 60_000L, remaining(start + 60_000L))
+        assertEquals(0L, remaining(start + limit))
+        assertEquals(0L, remaining(start + 10 * limit))
+        // The clock moved back.
+        assertEquals(limit, remaining(start - 3_600_000L))
+    }
+
+    @Test
     fun alreadyStoppedIsUntouched() {
         assertEquals(
             RaOfflineProxyPreSleepDecision.LEAVE_UNTOUCHED,

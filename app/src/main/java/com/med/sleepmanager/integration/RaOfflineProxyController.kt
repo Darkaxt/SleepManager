@@ -30,7 +30,6 @@ object RaOfflineProxyController {
     const val AUTHORITY = "com.raofflineproxy.config"
     const val CONTROL_PERMISSION =
         "com.raofflineproxy.permission.CONTROL_PROXY"
-    const val SUPPORTED_API_VERSION = RaOfflineProxyPolicy.MIN_SUPPORTED_API_VERSION
     const val MAX_SUPPORTED_API_VERSION = RaOfflineProxyPolicy.MAX_SUPPORTED_API_VERSION
 
     fun isSupportedApiVersion(version: Int?): Boolean =

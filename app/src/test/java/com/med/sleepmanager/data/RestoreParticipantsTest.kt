@@ -69,7 +69,8 @@ class RestoreParticipantsTest {
         assertEquals(
             setOf(
                 RestoreParticipants.BATTERY_SAVER,
-                RestoreParticipants.CHARGING_SEPARATION
+                RestoreParticipants.CHARGING_SEPARATION,
+                RestoreParticipants.PAUSED_GAMES
             ),
             owned.map { it.id }.toSet()
         )

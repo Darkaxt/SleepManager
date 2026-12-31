@@ -128,6 +128,17 @@ ACTUAL_HELPER_VERSION="$(adb_target shell dumpsys package com.med.sleepmanager.h
 [ "$ACTUAL_MAIN_VERSION" = "$EXPECTED_MAIN_VERSION" ]   || fail "Main version mismatch: expected $EXPECTED_MAIN_VERSION, got $ACTUAL_MAIN_VERSION"
 [ "$ACTUAL_HELPER_VERSION" = "$EXPECTED_HELPER_VERSION" ]   || fail "Helper version mismatch: expected $EXPECTED_HELPER_VERSION, got $ACTUAL_HELPER_VERSION"
 
+# On a slow emulator, a system app can stop responding during startup. Its
+# dialog then keeps the window focus, and no controller key reaches SleepManager.
+if [[ "$SERIAL" == emulator-* ]]; then
+  say "Close system error dialogs"
+  adb_target shell dumpsys window 2>/dev/null \
+    | grep 'mCurrentFocus' \
+    | tee "$REPORT_DIR/focus-before-tests.txt" || true
+  adb_target shell settings put global hide_error_dialogs 1
+  adb_target shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
+fi
+
 say "Run complete instrumentation/regression suite"
 adb_target logcat -c
 

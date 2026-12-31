@@ -1,13 +1,33 @@
 package com.med.sleepmanager.service
 
 import android.content.Context
-import android.os.Handler
 import android.util.Log
 import com.med.sleepmanager.integration.connector.TailscaleConnector
 import com.med.sleepmanager.data.DiagnosticsStateStore
 import com.med.sleepmanager.data.SleepCycleStore
 import com.med.sleepmanager.integration.TailscaleController
 import com.med.sleepmanager.integration.TailscaleTransactionToken
+
+/** The installed Tailscale clients, as far as the verification needs them. */
+internal interface TailscaleClients {
+    fun isConnected(): Boolean
+    fun nextDisconnectCandidate(attemptedPackage: String): String?
+    fun sendDisconnect(packageName: String): Boolean
+    fun sendConnect(packageName: String): Boolean
+
+    class Installed(private val context: Context) : TailscaleClients {
+        override fun isConnected() = TailscaleController.isConnected(context)
+
+        override fun nextDisconnectCandidate(attemptedPackage: String) =
+            TailscaleController.nextDisconnectCandidate(context, attemptedPackage)
+
+        override fun sendDisconnect(packageName: String) =
+            TailscaleController.sendDisconnect(context, packageName)
+
+        override fun sendConnect(packageName: String) =
+            TailscaleController.sendConnect(context, packageName)
+    }
+}
 
 /**
  * Confirms that Tailscale really disconnected before sleep and reconnected
@@ -22,7 +42,9 @@ import com.med.sleepmanager.integration.TailscaleTransactionToken
  */
 internal class TailscaleVerifier(
     private val context: Context,
-    private val handler: Handler,
+    private val clients: TailscaleClients,
+    private val schedule: (Runnable, delayMs: Long) -> Unit,
+    private val unschedule: (Runnable) -> Unit,
     private val acquireWakeLock: (Long) -> Unit,
     private val releaseWakeLock: () -> Unit,
     private val isDisableRestoreRequested: () -> Boolean,
@@ -36,10 +58,41 @@ internal class TailscaleVerifier(
     private val sleepVerifyRunnable = Runnable { verifySleepDisconnect() }
     private val wakeVerifyRunnable = Runnable { verifyWakeReconnect() }
 
-    fun isSleepVerificationPending(): Boolean =
-        TailscaleTransactionToken.disconnectTarget(
-            SleepCycleStore.connectorChange(context, TailscaleConnector.id)?.restoreToken
-        ) != null
+    /**
+     * A new sleep disconnects the client that the previous wake still has to
+     * reconnect. Its restore token stays as it is meanwhile.
+     */
+    private var disconnectingAgain = false
+
+    private fun token(): String? =
+        SleepCycleStore.connectorChange(context, TailscaleConnector.id)?.restoreToken
+
+    /** The client whose DISCONNECT is being verified, if any. */
+    private fun verificationTarget(token: String?): String? =
+        TailscaleTransactionToken.disconnectTarget(token)
+            ?: TailscaleTransactionToken.restoreTarget(token).takeIf { disconnectingAgain }
+
+    fun isSleepVerificationPending(): Boolean = verificationTarget(token()) != null
+
+    /** The previous wake has not finished with a client: this sleep concerns the same one. */
+    fun hasUnfinishedClient(): Boolean = unfinishedClient(token()) != null
+
+    private fun unfinishedClient(token: String?): String? =
+        TailscaleTransactionToken.restoreTarget(token)
+            ?: TailscaleTransactionToken.disconnectTarget(token)
+
+    /**
+     * Disconnects that client again, whether its reconnect is still on the way
+     * or has just succeeded. Ownership never moves to another client here.
+     */
+    fun disconnectAgain(): Boolean {
+        val token = token()
+        val packageName = unfinishedClient(token) ?: return false
+        val sent = clients.sendDisconnect(packageName)
+        disconnectingAgain =
+            sent && TailscaleTransactionToken.restoreTarget(token) != null
+        return sent
+    }
 
     fun prepareForWake() {
         if (!isSleepVerificationPending()) return
@@ -50,7 +103,7 @@ internal class TailscaleVerifier(
     }
 
     fun scheduleSleepVerification(resetAttempts: Boolean) {
-        handler.removeCallbacks(sleepVerifyRunnable)
+        unschedule(sleepVerifyRunnable)
         if (resetAttempts) {
             state.resetSleepAttempts()
         }
@@ -59,16 +112,17 @@ internal class TailscaleVerifier(
             VERIFY_INTERVAL_MS *
                 (VERIFY_MAX_ATTEMPTS + 2)
         )
-        handler.postDelayed(
+        schedule(
             sleepVerifyRunnable,
             VERIFY_INTERVAL_MS
         )
     }
 
     fun scheduleWakeVerification() {
-        handler.removeCallbacks(wakeVerifyRunnable)
+        disconnectingAgain = false
+        unschedule(wakeVerifyRunnable)
         state.resetWakeAttempts()
-        handler.postDelayed(
+        schedule(
             wakeVerifyRunnable,
             VERIFY_INTERVAL_MS
         )
@@ -87,9 +141,10 @@ internal class TailscaleVerifier(
     }
 
     fun cancel() {
-        handler.removeCallbacks(sleepVerifyRunnable)
-        handler.removeCallbacks(wakeVerifyRunnable)
+        unschedule(sleepVerifyRunnable)
+        unschedule(wakeVerifyRunnable)
         state.reset()
+        disconnectingAgain = false
     }
 
     private fun verifySleepDisconnect() {
@@ -97,14 +152,13 @@ internal class TailscaleVerifier(
             SleepCycleStore.connectorChange(context, TailscaleConnector.id)
                 ?: return releaseWakeLock()
 
-        val targetPackage =
-            TailscaleTransactionToken.disconnectTarget(change.restoreToken)
+        val targetPackage = verificationTarget(change.restoreToken)
         if (targetPackage == null) {
             releaseWakeLock()
             return
         }
 
-        if (!TailscaleController.isConnected(context)) {
+        if (!clients.isConnected()) {
             SleepCycleStore.recordConnectorChange(
                 context,
                 TailscaleConnector.id,
@@ -121,10 +175,21 @@ internal class TailscaleVerifier(
 
         val sleepVerifyAttempts = state.incrementSleepAttempts()
         if (sleepVerifyAttempts < VERIFY_MAX_ATTEMPTS) {
-            handler.postDelayed(
+            schedule(
                 sleepVerifyRunnable,
                 VERIFY_INTERVAL_MS
             )
+            return
+        }
+
+        if (disconnectingAgain) {
+            // The client stays owed to the user: the next wake reconnects it.
+            Log.i(TAG, "Tailscale still connected after a second DISCONNECT; restore kept")
+            DiagnosticsStateStore.recordEvent(
+                context,
+                "Sleep → Tailscale unchanged"
+            )
+            finishSleepVerification()
             return
         }
 
@@ -159,9 +224,9 @@ internal class TailscaleVerifier(
         }
 
         val nextPackage =
-            TailscaleController.nextDisconnectCandidate(context, attemptedPackage)
+            clients.nextDisconnectCandidate(attemptedPackage)
                 ?: return false
-        if (!TailscaleController.sendDisconnect(context, nextPackage)) return false
+        if (!clients.sendDisconnect(nextPackage)) return false
 
         SleepCycleStore.recordConnectorChange(
             context,
@@ -177,8 +242,9 @@ internal class TailscaleVerifier(
     }
 
     private fun finishSleepVerification() {
-        handler.removeCallbacks(sleepVerifyRunnable)
+        unschedule(sleepVerifyRunnable)
         state.resetSleepAttempts()
+        disconnectingAgain = false
         releaseWakeLock()
         onSleepVerificationFinished()
     }
@@ -200,7 +266,7 @@ internal class TailscaleVerifier(
 
         // Only the verified owner received CONNECT, so any Tailscale VPN
         // coming back up is that client's reconnect.
-        if (TailscaleController.isConnected(context)) {
+        if (clients.isConnected()) {
             SleepCycleStore.clearConnectorChange(context, TailscaleConnector.id)
             Log.i(TAG, "Tailscale reconnect verified")
 
@@ -218,7 +284,7 @@ internal class TailscaleVerifier(
         val wakeVerifyAttempts = state.incrementWakeAttempts()
 
         if (wakeVerifyAttempts == WAKE_RETRY_AT_ATTEMPT) {
-            val retrySent = TailscaleController.sendConnect(context, targetPackage)
+            val retrySent = clients.sendConnect(targetPackage)
             Log.i(
                 TAG,
                 "Tailscale reconnect still pending -> CONNECT retry sent=$retrySent"
@@ -226,7 +292,7 @@ internal class TailscaleVerifier(
         }
 
         if (wakeVerifyAttempts < WAKE_MAX_ATTEMPTS) {
-            handler.postDelayed(
+            schedule(
                 wakeVerifyRunnable,
                 VERIFY_INTERVAL_MS
             )

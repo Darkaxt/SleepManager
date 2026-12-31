@@ -263,11 +263,36 @@ class SleepWakePolicyTest {
         disableRestoreRequested = disableRestoreRequested
     )
 
+    private fun startsNewSleep(
+        cycleActive: Boolean = true,
+        wakeStarted: Boolean = true,
+        directRadiosPending: Boolean = false,
+        helperRestorePending: Boolean = false,
+        helperUsedAgain: Boolean = false
+    ) = SleepWakePolicy.startsNewSleep(
+        cycleActive = cycleActive,
+        wakeStarted = wakeStarted,
+        directRadiosPending = directRadiosPending,
+        helperRestorePending = helperRestorePending,
+        helperUsedAgain = helperUsedAgain
+    )
+
     @Test
-    fun onlyAWokenOpenCycleWithRestoredRadios_isReopened() {
-        assertTrue(SleepWakePolicy.shouldReopenSleep(true, true, true))
-        assertFalse(SleepWakePolicy.shouldReopenSleep(false, true, true))
-        assertFalse(SleepWakePolicy.shouldReopenSleep(true, false, true))
-        assertFalse(SleepWakePolicy.shouldReopenSleep(true, true, false))
+    fun appStillBeingRestored_doesNotPreventTheNextSleep() {
+        assertTrue(startsNewSleep())
+        assertTrue(startsNewSleep(cycleActive = false, wakeStarted = false))
+    }
+
+    @Test
+    fun serviceRestartedDuringSleep_keepsItsCycle() {
+        assertFalse(startsNewSleep(wakeStarted = false))
+        assertFalse(startsNewSleep(wakeStarted = false, helperUsedAgain = true))
+    }
+
+    @Test
+    fun radiosStillOff_keepTheCycleThatKnowsTheirPreviousState() {
+        assertFalse(startsNewSleep(directRadiosPending = true))
+        assertFalse(startsNewSleep(helperRestorePending = true))
+        assertTrue(startsNewSleep(helperRestorePending = true, helperUsedAgain = true))
     }
 }

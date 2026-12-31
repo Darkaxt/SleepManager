@@ -10,7 +10,8 @@ import android.os.Parcel
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
-import com.med.sleepmanager.rules.BatterySaverPolicy
+import com.med.sleepmanager.rules.BatterySaverAccess
+import com.med.sleepmanager.rules.FirmwareScriptPage
 import java.nio.charset.Charset
 
 object DeviceControlController {
@@ -19,26 +20,22 @@ object DeviceControlController {
     private const val CHARGING_SEPARATION_KEY = "is_charging_separation"
 
     @Volatile
-    private var directRadioControlCached: Boolean? = null
+    private var directRadioControlConfirmed = false
 
     data class ControlCapabilities(
         val pServerAvailable: Boolean,
         val batterySaverControl: Boolean,
         val chargingSeparationControl: Boolean,
-        val pServerRadioControl: Boolean = false
+        val pServerRadioControl: Boolean = false,
+        /** Battery Saver cannot be controlled yet, but this device can allow it. */
+        val batterySaverNeedsSetup: Boolean = false,
+        /** Where this device allows it. */
+        val batterySaverSetupPage: FirmwareScriptPage? = null
     )
 
     fun capabilities(context: Context): ControlCapabilities {
         val pServer = findPServerBinder() != null
-        val privilegedBatterySaverRead =
-            if (pServer) {
-                executePrivileged("settings get global low_power")
-                    .getOrNull()
-                    ?.trim()
-                    ?.takeIf { it == "0" || it == "1" }
-            } else {
-                null
-            }
+        val batterySaver = batterySaverAccess(context)
         val privilegedChargingRead =
             if (pServer) {
                 executePrivileged(
@@ -53,23 +50,35 @@ object DeviceControlController {
 
         return ControlCapabilities(
             pServerAvailable = pServer,
-            batterySaverControl = privilegedBatterySaverRead != null,
+            batterySaverControl = batterySaver.ready,
             chargingSeparationControl =
                 privilegedChargingRead != null &&
                     chargingSeparationState(context) != null,
-            pServerRadioControl = supportsDirectRadioControl()
+            pServerRadioControl = supportsDirectRadioControl(),
+            batterySaverNeedsSetup = batterySaver == BatterySaverAccess.NEEDS_SETUP,
+            batterySaverSetupPage = BatterySaverSetup.page(context)
         )
     }
 
-    fun isPServerAvailable(): Boolean = findPServerBinder() != null
+    fun batterySaverAccess(context: Context): BatterySaverAccess =
+        BatterySaverAccess.of(
+            directControl = directBatterySaverControl(),
+            permissionGranted = BatterySaverSettings.permissionGranted(context),
+            setupPageAvailable = BatterySaverSetup.page(context) != null
+        )
+
+    private fun directBatterySaverControl(): Boolean =
+        readPrivilegedBoolean("settings get global low_power") != null
 
     /**
      * Harmless capability probe for the OEM PServer backend. Brand/model names
      * are intentionally not used: if the binder can execute as uid 0, the
      * documented radio commands validated by SleepManager are available.
+     * Only a success is remembered: the service can start before the backend,
+     * or the user can allow access later.
      */
     fun supportsDirectRadioControl(): Boolean {
-        directRadioControlCached?.let { return it }
+        if (directRadioControlConfirmed) return true
 
         val ready =
             executePrivileged("id -u")
@@ -78,7 +87,7 @@ object DeviceControlController {
                 ?.map(String::trim)
                 ?.any { it == "0" } == true
 
-        directRadioControlCached = ready
+        if (ready) directRadioControlConfirmed = true
         return ready
     }
 
@@ -113,7 +122,7 @@ object DeviceControlController {
         ).isSuccess
 
     fun supportsBatterySaverControl(context: Context): Boolean =
-        capabilities(context).batterySaverControl
+        batterySaverAccess(context).ready
 
     fun batterySaverEnabled(context: Context): Boolean {
         val powerManager =
@@ -132,96 +141,28 @@ object DeviceControlController {
         return plugged != 0
     }
 
-    fun setBatterySaverEnabled(enabled: Boolean): Boolean {
-        val value = if (enabled) 1 else 0
-        val commandResult = executePrivileged("cmd power set-mode $value")
-        if (commandResult.isFailure) {
-            Log.e(
-                TAG,
-                "Battery Saver privileged write failed enabled=$enabled",
-                commandResult.exceptionOrNull()
-            )
-            return false
+    /** The only place that chooses how Battery Saver is changed on this device. */
+    private fun batterySaverRoute(context: Context): BatterySaverRoute =
+        if (directBatterySaverControl()) {
+            BatterySaverCommands { command -> executePrivileged(command, keepNullSentinel = true) }
+        } else {
+            BatterySaverSettings(context)
         }
 
-        val actual = readPrivilegedBoolean("settings get global low_power")
-        if (actual != enabled) {
-            Log.w(
-                TAG,
-                "Battery Saver verification failed expected=$enabled actual=$actual"
-            )
-        }
-        return actual == enabled
-    }
+    fun setBatterySaverEnabled(context: Context, enabled: Boolean): Boolean =
+        batterySaverRoute(context).setEnabled(enabled)
 
-    /**
-     * Android marks a manually enabled Battery Saver as "sticky": it pauses
-     * while charging, then comes back by itself when the charger is removed.
-     * Clearing the flag keeps a sleep-only Battery Saver from coming back.
-     * True only when reading the flag back confirms it: an accepted command
-     * is no proof that the write landed.
-     */
-    fun clearBatterySaverSticky(): Boolean {
-        executePrivileged("settings put global low_power_sticky 0")
-        val actual =
-            executePrivileged(
-                "settings get global low_power_sticky",
-                keepNullSentinel = true
-            ).getOrNull()
-        val cleared = BatterySaverPolicy.isStickyCleared(actual)
-        if (!cleared) {
-            Log.w(TAG, "Battery Saver sticky flag not confirmed clear actual=$actual")
-        }
-        return cleared
-    }
+    /** True only when reading the flag back confirms that it is off. */
+    fun clearBatterySaverSticky(context: Context): Boolean =
+        batterySaverRoute(context).clearSticky()
 
-    /**
-     * Current `battery_saver_constants`, or null when unset (`settings`
-     * prints the literal "null"). No or blank output is a failure, never
-     * "unset", so a lost answer cannot pass for the original value.
-     */
-    fun batterySaverConstants(): Result<String?> =
-        executePrivileged(
-            "settings get global battery_saver_constants",
-            keepNullSentinel = true
-        ).mapCatching { output ->
-            when (val value = output?.trim()) {
-                null, "" -> throw IllegalStateException("No Battery Saver policy output")
-                "null" -> null
-                else -> value
-            }
-        }
+    /** Current `battery_saver_constants`, or null when unset. Failure = unreadable. */
+    fun batterySaverConstants(context: Context): Result<String?> =
+        batterySaverRoute(context).constants()
 
-    /** Outcome of a `battery_saver_constants` write, judged by reading it back. */
-    enum class PolicyWriteResult { APPLIED, NOT_APPLIED, UNKNOWN }
-
-    /**
-     * Writes `battery_saver_constants`, or deletes it for null. Only plain
-     * key=value lists reach here (see BatterySaverConstants), so no quoting.
-     * The result comes from reading the value back: a failed read is UNKNOWN,
-     * never "applied" or "not applied", so callers keep their ownership.
-     */
-    fun setBatterySaverConstants(value: String?): PolicyWriteResult {
-        val command =
-            if (value == null) {
-                "settings delete global battery_saver_constants"
-            } else {
-                "settings put global battery_saver_constants $value"
-            }
-        val writeFailed = executePrivileged(command).isFailure
-        if (writeFailed) {
-            Log.e(TAG, "Battery Saver policy write failed value=$value")
-        }
-        val actual = batterySaverConstants().getOrElse {
-            Log.w(TAG, "Battery Saver policy unreadable after write", it)
-            return PolicyWriteResult.UNKNOWN
-        }
-        if (actual == value) return PolicyWriteResult.APPLIED
-        if (!writeFailed) {
-            Log.w(TAG, "Battery Saver policy verification failed expected=$value actual=$actual")
-        }
-        return PolicyWriteResult.NOT_APPLIED
-    }
+    /** Writes `battery_saver_constants`, or deletes it for null. */
+    fun setBatterySaverConstants(context: Context, value: String?): PolicyWriteResult =
+        batterySaverRoute(context).setConstants(value)
 
     fun chargingSeparationState(context: Context): Boolean? {
         val regularRead =

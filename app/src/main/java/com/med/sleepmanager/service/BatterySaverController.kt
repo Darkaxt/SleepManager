@@ -9,6 +9,7 @@ import com.med.sleepmanager.rules.BatterySaverPolicy
 import com.med.sleepmanager.rules.BatterySaverPowerEventDecision
 import com.med.sleepmanager.device.DeviceControlController
 import com.med.sleepmanager.device.DeviceControlStore
+import com.med.sleepmanager.device.PolicyWriteResult
 import com.med.sleepmanager.data.DiagnosticsStateStore
 import com.med.sleepmanager.data.SleepCycleStore
 
@@ -19,8 +20,6 @@ import com.med.sleepmanager.data.SleepCycleStore
  * it.
  *
  * Moved from SleepManagerService; the service supplies its sleep state.
- * Darkaxt fork: upstream's periodic-sync lift/re-apply helpers are dropped
- * with periodic sync (removed in 0.8.0.14).
  */
 internal class BatterySaverController(
     private val context: Context,
@@ -267,9 +266,9 @@ internal class BatterySaverController(
         val restored =
             BatterySaverPolicy.restore(
                 previous = owned.previous,
-                clearSticky = DeviceControlController::clearBatterySaverSticky,
+                clearSticky = { DeviceControlController.clearBatterySaverSticky(context) },
                 isEnabled = { DeviceControlController.batterySaverEnabled(context) },
-                setEnabled = DeviceControlController::setBatterySaverEnabled
+                setEnabled = { DeviceControlController.setBatterySaverEnabled(context, it) }
             )
         if (restored) {
             DeviceControlStore.clearBatterySaverOwnership(context)
@@ -298,7 +297,7 @@ internal class BatterySaverController(
      */
     fun reapplyAfterRecovery() {
         if (DeviceControlController.batterySaverEnabled(context)) {
-            DeviceControlController.clearBatterySaverSticky()
+            DeviceControlController.clearBatterySaverSticky(context)
         } else if (enableForSleepOnly()) {
             Log.i(TAG, "Recovery -> Battery Saver sleep state re-applied")
         }
@@ -313,17 +312,17 @@ internal class BatterySaverController(
      */
     private fun enableForSleepOnly(): Boolean {
         suppressBatterySaverDarkTheme()
-        val enabled = DeviceControlController.setBatterySaverEnabled(true)
+        val enabled = DeviceControlController.setBatterySaverEnabled(context, true)
         // Also when unconfirmed: the switch may be on. If this fails, the
         // claim stays and restore confirms the flag before releasing it.
-        DeviceControlController.clearBatterySaverSticky()
+        DeviceControlController.clearBatterySaverSticky(context)
         return enabled
     }
 
     private fun suppressBatterySaverDarkTheme() {
         if (systemDarkThemeAlwaysOn()) return
 
-        val current = DeviceControlController.batterySaverConstants().getOrElse {
+        val current = DeviceControlController.batterySaverConstants(context).getOrElse {
             Log.w(TAG, "Battery Saver policy unreadable; dark theme left to Android", it)
             return
         }
@@ -354,8 +353,8 @@ internal class BatterySaverController(
             Log.w(TAG, "Battery Saver policy original could not be saved; left untouched")
             return
         }
-        when (DeviceControlController.setBatterySaverConstants(updated)) {
-            DeviceControlController.PolicyWriteResult.APPLIED -> {
+        when (DeviceControlController.setBatterySaverConstants(context, updated)) {
+            PolicyWriteResult.APPLIED -> {
                 Log.i(TAG, "Battery Saver dark theme disabled for sleep")
                 DiagnosticsStateStore.recordEvent(
                     context,
@@ -363,7 +362,7 @@ internal class BatterySaverController(
                 )
             }
 
-            DeviceControlController.PolicyWriteResult.NOT_APPLIED -> {
+            PolicyWriteResult.NOT_APPLIED -> {
                 DeviceControlStore.clearBatterySaverConstantsOwnership(context)
                 DiagnosticsStateStore.recordEvent(
                     context,
@@ -373,7 +372,7 @@ internal class BatterySaverController(
 
             // The write may have landed: keep the original so restore can
             // still put it back.
-            DeviceControlController.PolicyWriteResult.UNKNOWN ->
+            PolicyWriteResult.UNKNOWN ->
                 Log.w(TAG, "Battery Saver policy write unverified; original kept for restore")
         }
     }
@@ -384,7 +383,7 @@ internal class BatterySaverController(
      */
     fun restoreDarkThemeSetting(reason: String): Boolean {
         val owned = DeviceControlStore.batterySaverConstants(context) ?: return true
-        val current = DeviceControlController.batterySaverConstants().getOrElse {
+        val current = DeviceControlController.batterySaverConstants(context).getOrElse {
             Log.w(TAG, "Battery Saver policy unreadable after $reason", it)
             markPolicyRestorePending(reason)
             return false
@@ -396,8 +395,8 @@ internal class BatterySaverController(
             return true
         }
         if (
-            DeviceControlController.setBatterySaverConstants(owned.previous) ==
-            DeviceControlController.PolicyWriteResult.APPLIED
+            DeviceControlController.setBatterySaverConstants(context, owned.previous) ==
+            PolicyWriteResult.APPLIED
         ) {
             DeviceControlStore.clearBatterySaverConstantsOwnership(context)
             Log.i(TAG, "Battery Saver policy restored after $reason")

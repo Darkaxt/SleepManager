@@ -135,6 +135,7 @@ object RestoreParticipants {
     const val RA_OFFLINE_PROXY_SLEEP_GATE = "raofflineproxy_sleep_gate"
     const val BATTERY_SAVER = "battery_saver"
     const val CHARGING_SEPARATION = "charging_separation"
+    const val PAUSED_GAMES = "paused_games"
 
     /**
      * Connector ids of the BasicSync, Key Mapper and JamesDSP integrations,
@@ -263,6 +264,23 @@ object RestoreParticipants {
             ),
             pending = { context, _ -> DeviceControlStore.chargingSeparation(context).owned },
             forget = null
+        ),
+        // The game whose sound was paused, and the apps kept off the firmware's
+        // cleaning list. GamePauseController undoes both, with its own retries.
+        RestoreParticipant(
+            id = PAUSED_GAMES,
+            scope = RestoreScope.OWNED_STATE,
+            route = RestoreRoute.OWNED_STATE_RETRY,
+            blocksCycleCompletion = false,
+            // Also in restore-only mode, so a game is never left silent.
+            recovery = listOf(
+                RecoveryStep(RecoveryEvent.CREATE, RecoveryBehaviour.RESTORE_OR_REAPPLY)
+            ),
+            pending = { context, _ ->
+                DeviceControlStore.pausedGames(context).isNotEmpty() ||
+                    DeviceControlStore.guardedApps(context).isNotEmpty()
+            },
+            forget = null
         )
     )
 
@@ -270,7 +288,8 @@ object RestoreParticipants {
         all.filter { it.route == route }
 
     /**
-     * Execution order of each recovery event, as data. Order matters: device
+     * Execution order of each recovery event, as data. Order matters: a paused
+     * game comes back before anything else, device
      * controls are reconciled before radios are re-asserted, and for
      * REAPPLY_WHILE_SLEEPING only the first pending participant runs (the
      * RAOfflineProxy gate, then Direct radios, then the Helper). The screen
@@ -279,6 +298,7 @@ object RestoreParticipants {
      */
     val recoveryOrder: Map<RecoveryEvent, List<String>> = mapOf(
         RecoveryEvent.CREATE to listOf(
+            PAUSED_GAMES,
             RaOfflineProxyConnector.id
         ),
         RecoveryEvent.CREATE_ENABLED to listOf(

@@ -91,21 +91,6 @@ object TailscaleController {
         }.getOrDefault(false)
     }
 
-    fun hasAnyVpnTransport(context: Context): Boolean {
-        val connectivityManager =
-            context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                ?: return false
-
-        return runCatching {
-            @Suppress("DEPRECATION")
-            connectivityManager.allNetworks.any { network ->
-                connectivityManager
-                    .getNetworkCapabilities(network)
-                    ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-            }
-        }.getOrDefault(false)
-    }
-
     fun sendDisconnect(context: Context, packageName: String): Boolean =
         sendControlBroadcast(
             context,

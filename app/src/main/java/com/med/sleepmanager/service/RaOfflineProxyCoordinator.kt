@@ -1,8 +1,11 @@
 package com.med.sleepmanager.service
 
+import android.app.AlarmManager
 import android.content.Context
 import android.database.ContentObserver
+import android.os.Build
 import android.os.Handler
+import android.os.SystemClock
 import android.util.Log
 import com.med.sleepmanager.data.DiagnosticsStateStore
 import com.med.sleepmanager.data.RaOfflineProxySleepStore
@@ -20,7 +23,9 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Long queue waits never hold a wakelock and never poll. ContentObserver wakes
  * the coordinator when upstream state changes. Only the short stop/start
- * confirmations use bounded fallback checks.
+ * confirmations use bounded fallback checks. A single alarm, cancelled as soon
+ * as the gate completes, ends a wait that lasts too long: Wi-Fi then turns off
+ * anyway.
  */
 internal class RaOfflineProxyCoordinator(
     context: Context,
@@ -59,6 +64,11 @@ internal class RaOfflineProxyCoordinator(
     @Volatile
     private var restoreCallback: ((Boolean, String) -> Unit)? = null
 
+    private val alarmManager =
+        appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+
+    private val waitLimitAlarm = AlarmManager.OnAlarmListener { endWait() }
+
     fun beginSleepGate(
         cycleId: Long,
         wifi: Boolean,
@@ -76,6 +86,7 @@ internal class RaOfflineProxyCoordinator(
             bluetooth
         )
         ensureObserver()
+        limitWait(token, cycleId)
         evaluateSleepGateAsync(
             token = token,
             cycleId = cycleId,
@@ -92,6 +103,7 @@ internal class RaOfflineProxyCoordinator(
 
         val token = generation.incrementAndGet()
         ensureObserver()
+        limitWait(token, cycleId)
         evaluateSleepGateAsync(
             token = token,
             cycleId = cycleId,
@@ -103,6 +115,7 @@ internal class RaOfflineProxyCoordinator(
     fun cancelSleepGate(clearPersistedState: Boolean) {
         generation.incrementAndGet()
         stopConfirmStartedAt = 0L
+        cancelWaitLimit()
         if (clearPersistedState) {
             RaOfflineProxySleepStore.clear(appContext)
         }
@@ -165,8 +178,19 @@ internal class RaOfflineProxyCoordinator(
         }
     }
 
+    /** The device sleeps again: the next wake restarts what is still owed. */
+    fun cancelRestore() {
+        restorePending = false
+        restoreCallback = null
+        restoreStartedAt = 0L
+        if (!RaOfflineProxySleepStore.current(appContext).pending) {
+            unregisterObserver()
+        }
+    }
+
     fun shutdown(preservePersistedState: Boolean) {
         generation.incrementAndGet()
+        cancelWaitLimit()
         if (!preservePersistedState) {
             RaOfflineProxySleepStore.clear(appContext)
         }
@@ -402,15 +426,17 @@ internal class RaOfflineProxyCoordinator(
                 }
 
                 RaOfflineProxyPreSleepDecision.UNSUPPORTED_API -> {
-                    persistAndHold(
-                        phase =
-                            RaOfflineProxySleepStore.Phase
-                                .WAITING_FOR_SAFE_STATUS,
-                        cycleId = cycleId,
-                        wifi = wifi,
-                        bluetooth = bluetooth,
-                        message =
-                            "Sleep → unsupported RAOfflineProxy automation API · Wi-Fi kept available"
+                    // Waiting would not change the installed version.
+                    DiagnosticsStateStore.recordEvent(
+                        appContext,
+                        "Sleep → unsupported RAOfflineProxy automation API"
+                    )
+                    completeSleepGate(
+                        token,
+                        cycleId,
+                        wifi,
+                        bluetooth,
+                        "unsupported API"
                     )
                 }
             }
@@ -536,6 +562,8 @@ internal class RaOfflineProxyCoordinator(
         success: Boolean,
         detail: String
     ) {
+        if (!restorePending) return
+
         if (success) {
             SleepCycleStore.clearConnectorChange(
                 appContext,
@@ -564,13 +592,13 @@ internal class RaOfflineProxyCoordinator(
         bluetooth: Boolean,
         reason: String
     ) {
-        if (token != generation.get()) return
-
         // Invalidate any already-queued observer/fallback evaluation before
         // exposing completion to the service. This keeps Helper/device actions
-        // exactly-once for this gate.
-        val completedGeneration = generation.incrementAndGet()
+        // exactly-once for this gate, even when the wait limit ends it meanwhile.
+        val completedGeneration = token + 1L
+        if (!generation.compareAndSet(token, completedGeneration)) return
 
+        cancelWaitLimit()
         RaOfflineProxySleepStore.clear(appContext)
         stopConfirmStartedAt = 0L
         if (!restorePending) {
@@ -582,7 +610,7 @@ internal class RaOfflineProxyCoordinator(
             "Sleep → RAOfflineProxy gate complete · " + reason
         )
 
-        handler.post {
+        val applySleep = {
             if (
                 completedGeneration == generation.get() &&
                 canContinueSleepGate(cycleId)
@@ -594,6 +622,84 @@ internal class RaOfflineProxyCoordinator(
                 )
             }
         }
+        // The alarm only keeps the device awake until its listener returns.
+        if (handler.looper.isCurrentThread) applySleep() else handler.post(applySleep)
+    }
+
+    /** Never lets RAOfflineProxy keep Wi-Fi on for the whole sleep. */
+    private fun limitWait(token: Long, cycleId: Long) {
+        handler.post {
+            val state = RaOfflineProxySleepStore.current(appContext)
+            if (
+                token != generation.get() ||
+                !state.pending ||
+                state.cycleId != cycleId
+            ) {
+                return@post
+            }
+
+            val remaining =
+                RaOfflineProxyPolicy.remainingSleepWaitMs(
+                    waitingSince = state.waitingSince,
+                    now = System.currentTimeMillis()
+                )
+            if (remaining == 0L) {
+                endWait()
+                return@post
+            }
+
+            val alarms = alarmManager ?: return@post
+            val at = SystemClock.elapsedRealtime() + remaining
+            val exact =
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    alarms.canScheduleExactAlarms()
+            if (exact) {
+                alarms.setExact(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    at,
+                    TAG,
+                    waitLimitAlarm,
+                    handler
+                )
+            } else {
+                alarms.set(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    at,
+                    TAG,
+                    waitLimitAlarm,
+                    handler
+                )
+            }
+        }
+    }
+
+    private fun cancelWaitLimit() {
+        alarmManager?.cancel(waitLimitAlarm)
+    }
+
+    private fun endWait() {
+        val token = generation.get()
+        val state = RaOfflineProxySleepStore.current(appContext)
+        if (!state.pending || !canContinueSleepGate(state.cycleId)) return
+
+        val stopping =
+            state.phase == RaOfflineProxySleepStore.Phase.STOP_REQUESTED ||
+                state.phase ==
+                RaOfflineProxySleepStore.Phase.WAITING_FOR_STOP_CONFIRMATION ||
+                state.phase ==
+                RaOfflineProxySleepStore.Phase.STOP_CONFIRMATION_TIMEOUT
+        DiagnosticsStateStore.recordEvent(
+            appContext,
+            "Sleep → RAOfflineProxy wait ended · " +
+                if (stopping) "still stopping" else "left running"
+        )
+        completeSleepGate(
+            token,
+            state.cycleId,
+            state.wifi,
+            state.bluetooth,
+            "wait limit"
+        )
     }
 
     private fun persistAndHold(

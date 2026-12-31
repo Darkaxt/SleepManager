@@ -126,8 +126,6 @@ class LidMonitor(
             return null
         }
 
-        fun findHallDevicePath(): String? = findLidDevice()?.eventPath
-
         fun readCurrentLidClosed(
             devicePath: String? = findLidDevice()?.eventPath
         ): Boolean? {

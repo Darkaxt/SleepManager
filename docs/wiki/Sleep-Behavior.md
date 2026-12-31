@@ -2,7 +2,7 @@
 
 SleepManager can delay sleep actions after the screen turns off, which helps avoid unnecessary state changes during very short screen-off periods.
 
-- **Grace Period** — choose Immediate, 5 s, 10 s or Custom on Home before SleepManager starts configured sleep actions.
-- **Custom** — choose 1, 2, 3, 5, 10, 15 or 30 minutes, or 1 hour, in the Home Grace Period dialog.
+- **Delay before sleep** — in **Sleep → Delay & conditions**, use − and + to choose how long SleepManager waits before the configured sleep actions: none, a few seconds, or up to 1 hour.
+- Delays of one minute or more need Android's permission for precise alarms; SleepManager asks for it.
 
 If the device wakes before the delay finishes, the pending sleep actions are cancelled.

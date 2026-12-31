@@ -1,5 +1,110 @@
 # Changelog
 
+## 1.0.0.1 — 2026-12-31
+
+- Merge upstream 1.0.0 (`485438aaeac4`) with history intact: the new interface, controller support,
+  sleep report, game sound, closing apps, Battery Saver on more devices and the fixes listed below
+  under 1.0.0. The new pages use this fork's Tailscale / TailDNS support and its update source.
+- A second sleep while the previous wake is still restoring now starts as a sleep of its own, and
+  what was not restored yet comes back on the next wake. Tailscale or TailDNS that had already
+  reconnected is disconnected again, and never swapped for the other app.
+- Wi-Fi and Bluetooth that the Helper had not restored yet are remembered through the next sleep, and
+  a late Helper answer cannot be taken for the new sleep's.
+- An app uninstalled during sleep is recognised by the exact app that was stopped: TailDNS and the
+  official Tailscale app are told apart.
+- Battery Saver is confirmed by reading it back on every device, also where it uses Android's own
+  settings instead of direct control.
+- A sleep that was open while updating from 0.9.1.3 is still restored.
+- Main 1.0.0.1/code 590; Helper 1.1.8.1/code 1124; fork signing identity unchanged.
+
+## 1.0.0 — 2026-12-31
+
+### New interface
+- **App integrations** and **Sync apps** show one card per installed app, with its current state and what happens to it during sleep. A missing permission or an outdated app stands out, with a button to fix it when there is one.
+- **Home** shows how well the device last slept and the few options most people change. Everything else is on the **Sleep** page, sorted into Wireless & battery, Game & apps, Sync apps, App integrations, Lid & dock, and Delay & conditions. Sections a device cannot use are not shown, and descriptions only name what works on it.
+- After a sleep on the charger, Home shows how much the battery gained.
+- **First launch** offers a recommended setup for the device in one press. Both choices show without scrolling, and the text grows to fill the screen, from small square consoles to phones.
+- **Device check** gathers the permissions and device settings SleepManager needs, with a button for each one that needs attention.
+- First launch and Device check name the device as its maker does, such as "RG 405M" or "Odin 3".
+- **Install the Helper** has its own page, opened from Device check. It explains what Android will ask, why the "older app" warning is normal, and what to do if the install was refused.
+- **Stats** starts with the battery level, the standby time left and three key figures, then the history. Everything else is under Details.
+- **Battery history** has a new chart: charging is shown in green, a single band shows when the device was awake or asleep, and the details of a period say whether the lid was closed or an external display was connected.
+- **Activity** shows one card per sleep, with how long it lasted and what was turned off and back on. Press A or tap for each step. Problems stand out and say what to check.
+- **About** shows the version, updates, Device check and links. Options about the app are in **About → Settings**.
+- **Updates** install the Helper first, then SleepManager, from a single button. The download shows its progress, and a refused or cancelled install says what to do next.
+- Each sleep option has its own card. Wi-Fi, Bluetooth, Battery Saver and the conditions show their current state, and what is already off is described as staying off.
+- When both versions of Syncthing-Fork are installed, **Sync apps** lets you choose which one to stop. Otherwise the installed one is used.
+- Messages appear inside the app, in the same style, and say what to do when something fails.
+- Cards that open on the spot, in Stats and Activity, open and close smoothly, and the page moves to show them.
+- Pages adapt to wide, 4:3, square and vertical screens.
+- Text is slightly larger on the Retroid Pocket Classic, whose screen is small and very sharp.
+- Existing settings are kept.
+
+### New icon
+- SleepManager has a new icon, a crescent and a star, also used in the status bar, in notifications and for the Quick Settings tile. It follows themed icons on Android 13 and later.
+- The Quick Settings tile always says On or Off below its name.
+- The Helper has its own icon, the same drawing in reversed colors, so that it is easy to recognize in Android settings and during installation. Helper **1.1.8 / versionCode 1122**.
+
+### Controller support
+- Every action works with a controller as well as with a finger: D-pad to move, A to select, B to go back, L1 and R1 to change page. A clear frame shows what is selected, and button hints appear only while a controller is used.
+- B returns to the item you came from.
+- The frame follows the same rules on every page: a section opens on its first option, left returns to the open section, up and down enter a row on its first item, and leaving the menu returns to where you were.
+- Battery history can be explored with A, left and right, with the details of each period above the chart. Times and delays use − and + instead of a clock dial.
+
+### Games and emulators during sleep
+On devices with direct system control:
+- **Pause game sound** pauses the sound of the open game during sleep and restarts it first on wake. Many emulators keep a silent sound output open, which stops the device from sleeping deeply. The game itself keeps running. Games that play sound through AAudio cannot be paused this way.
+- **Close apps during sleep** closes the apps you choose each time the device sleeps, and removes them from recent apps on Android 12 and newer. None is chosen by default.
+- **Protect the open game** stops the firmware's "Clean process when standby" from closing the open game during sleep, when that cleaner is on.
+- After wake, Home says whether the open game stayed open, or was closed and why.
+- **Fix status bar on wake** (Odin 3) hides the status bar the system can leave over full-screen games.
+
+### Battery Saver on more devices
+- On ANBERNIC devices with a "Run Shell" page, such as the RG Rotate, SleepManager can now turn Battery Saver on during sleep. **Sleep → Wireless & battery** explains the one-time setup, which needs no computer.
+- AYANEO and KONKR devices with **Root Script** in their Handheld Settings, such as the KONKR Pocket Advance, can do the same.
+- Other devices without direct control can allow it from a computer.
+
+### Sleep report
+- After a sleep of at least 10 minutes, Home and Activity show how much of it was deep sleep and how much battery was used.
+- The battery level in Stats and the battery used by a sleep have one decimal, when the device measures it finely enough.
+- When an app kept the device awake, SleepManager names it on Home and in a notification, and offers to pause its sound or close it during sleep. It never closes anything without being asked.
+
+### RAOfflineProxy
+- Wi-Fi no longer stays on for the whole sleep when SleepManager is not allowed to control RAOfflineProxy, which could empty the battery within days. RAOfflineProxy is left running and Wi-Fi turns off as chosen.
+- When RAOfflineProxy is busy or does not answer, SleepManager waits 5 minutes at most, then turns Wi-Fi off.
+- Activity says why RAOfflineProxy was left running and what to do.
+
+### Sleep and wake
+- Wi-Fi and Bluetooth no longer stay on for a whole sleep when the device goes back to sleep before an app, such as Tailscale or RAOfflineProxy, is restored. With the Helper, nothing was turned off in that case.
+- With the Helper, Bluetooth no longer stays on when the device goes back to sleep within a second of waking.
+- An app uninstalled during sleep no longer blocks the next sleeps.
+- SleepManager keeps running when it is turned off and on again right after a wake.
+- With **Only when unplugged**, unplugging the device while it sleeps now starts the sleep actions.
+- Direct system control is found even when it becomes available after SleepManager has started.
+- After turning off **Force SELinux**, reopening SleepManager is enough to detect the lid sensor.
+
+### Recent apps
+- SleepManager now appears in recent apps like any other app and reopens where you left it.
+- **About → Settings → Hide from recent apps** brings the previous behavior back for devices that stop SleepManager when it is swiped away.
+
+### Other changes
+- SleepManager can be turned on before the Helper is installed; Device check shows what Wi-Fi and Bluetooth still need. Until then, Home says that setup is not finished and Activity says that they were left unchanged.
+- Activity keeps more history, and **Advanced diagnostics** is now in **About → Settings**.
+- Times in Battery history and in **Delay & conditions** follow the 12 or 24-hour setting of the device.
+- Stats, Battery history and **Delay & conditions** say when the device is plugged in but not charging, instead of "Charging".
+- Battery history shows a wake or a charge at once instead of up to a minute later, and percentages are written the same way in every language.
+- **Allow** opens the notification settings when Android no longer shows its question.
+- Activity no longer says that the home screen or a system app was left running: they always are.
+- The SleepManager notification appears as soon as notifications are allowed. On a first installation, it stayed missing until the service restarted.
+- A sleep that ends because the device was plugged in shows its deep sleep and counts in the averages. It was shown as a sleep on the charger.
+- Plugging the device in during sleep no longer splits that sleep in two in Activity.
+- The update notification opens **About** even when SleepManager is already open. Reopening SleepManager from recent apps no longer goes back there.
+- Activity tells an app update from a device restart, and no longer shows a Wake entry when the service starts without a sleep before it.
+- Copied logs list the firmware settings that can affect sleep or close background apps.
+
+### Compatibility
+- Main app: **1.0.0 / versionCode 577**.
+
 ## 0.9.1.3 — 2026-12-28
 
 - Turning the screen off right after a wake, before the Helper had answered it, no longer

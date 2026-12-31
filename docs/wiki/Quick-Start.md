@@ -1,9 +1,11 @@
 # Quick Start
 
 1. Install the latest **SleepManager APK** from [Releases](https://github.com/Baggio94/SleepManager/releases).
-2. Open SleepManager and choose what you want it to manage.
-3. If needed, SleepManager will guide you through installing and setting up the **Compatibility Helper**.
-4. Enable **SleepManager**, then tap **Finish setup**.
+2. Open SleepManager and press **Use recommended setup**, or **Choose myself** to pick the options one by one. Both turn SleepManager on.
+3. Follow **Device check**. It lists the permissions and device settings SleepManager needs, with a button for each one that needs attention. If your device needs the **Compatibility Helper**, it is installed from there.
+4. Put the device to sleep as usual. After a sleep of at least 10 minutes, **Home** shows how much of it was deep sleep and how much battery was used.
+
+Every page works with a finger or a controller: D-pad to move, **A** to select, **B** to go back, **L1** and **R1** to change page.
 
 SleepManager always tries to **restore only what it changed**. For example, if Wi-Fi was already off before sleep, it stays off after wake.
 
@@ -24,4 +26,5 @@ Depending on the features you use, Android may ask for additional permissions. S
 
 - [Your Handheld](https://github.com/Baggio94/SleepManager/wiki/Your-Handheld)
 - [Permissions & Background Reliability](https://github.com/Baggio94/SleepManager/wiki/Permissions-and-Background-Reliability)
+- [Games & Apps](https://github.com/Baggio94/SleepManager/wiki/Games-and-Apps)
 - [App Integrations](https://github.com/Baggio94/SleepManager/wiki#app-integrations)

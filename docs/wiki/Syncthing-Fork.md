@@ -6,4 +6,6 @@ In Syncthing-Fork, enable:
 
 **Settings → Behaviour → Service Control by Broadcast**
 
-Then enable **Syncthing-Fork** in SleepManager.
+Then enable **Syncthing-Fork** in SleepManager, under **Sleep → Sync apps**.
+
+SleepManager uses the version that is installed. If both Syncthing-Fork and its legacy version are installed, choose which one to stop on the same page.

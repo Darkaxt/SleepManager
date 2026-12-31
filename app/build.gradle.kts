@@ -169,6 +169,11 @@ android {
         rootProject.file("shared/helper-protocol/src/main/java")
     )
 
+    testOptions {
+        // Unit tests of the sleep state log and use an in-memory Context.
+        unitTests.isReturnDefaultValues = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

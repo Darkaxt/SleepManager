@@ -27,11 +27,11 @@ internal class HelperRestoreRequester(
     fun request(cycle: SleepCycleStore.Snapshot): Boolean {
         // Recorded first: the Helper may act and answer before the next line runs.
         SleepCycleStore.setHelperRestoreOutstanding(context, true)
-        val sent = send(cycle.helperCycleId)
+        val sent = send(cycle.helperRestoreCycleId)
         if (!sent) SleepCycleStore.setHelperRestoreOutstanding(context, false)
 
         handler.removeCallbacks(retryRunnable)
-        state.begin(cycleId = cycle.helperCycleId, requestSent = sent)
+        state.begin(cycleId = cycle.helperRestoreCycleId, requestSent = sent)
         if (state.pending) handler.postDelayed(retryRunnable, RETRY_DELAY_MS)
         return sent
     }
@@ -70,7 +70,7 @@ internal class HelperRestoreRequester(
         val cycle = SleepCycleStore.current(context)
         when (
             state.decision(
-                activeCycleId = cycle.helperCycleId,
+                activeCycleId = cycle.helperRestoreCycleId,
                 stillNeedsRestore = cycle.helperRestoreNeeded,
                 maxAttempts = MAX_ATTEMPTS
             )
@@ -90,7 +90,7 @@ internal class HelperRestoreRequester(
             }
 
             HelperRestoreRetryDecision.RETRY -> {
-                if (!send(cycle.helperCycleId)) {
+                if (!send(cycle.helperRestoreCycleId)) {
                     giveUp(
                         problem =
                             "Compatibility Helper is unavailable, so Wi-Fi / Bluetooth restore is still pending.",

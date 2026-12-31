@@ -5,7 +5,7 @@ Use **Activity → Copy log**, then open a GitHub issue and include:
 - your device model
 - Android version
 - SleepManager version
-- Helper version, if installed
+- Helper version, if installed (both are in **About**)
 - the features and integrations you are using
 - steps to reproduce the issue
 - the copied diagnostics

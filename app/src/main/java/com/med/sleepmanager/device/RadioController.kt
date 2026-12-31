@@ -55,9 +55,6 @@ object RadioController {
         return ready
     }
 
-    fun helperRequired(context: Context): Boolean =
-        !directAvailable() && !HelperController.isInstalled(context)
-
     fun canManageWifi(context: Context): Boolean =
         when {
             directAvailable() -> true

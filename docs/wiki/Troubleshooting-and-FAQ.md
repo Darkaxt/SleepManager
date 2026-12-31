@@ -8,7 +8,39 @@ SleepManager uses direct radio control automatically on supported recent AYN and
 
 If your device requires the **Compatibility Helper**, make sure it is installed, up to date and exempt from battery optimization. If SleepManager reports that Wi-Fi control access is required, enable **Settings → Apps → Special app access → Wi-Fi control → SleepManager Helper**.
 
-Then check **Activity** for the latest sleep/wake actions and use **Copy log** if you need more details.
+Open **About → Device check** first: it lists what is missing. Then check **Activity** for the latest sleep and wake actions and use **Copy log** if you need more details.
+
+## Wi-Fi Takes a Long Time to Come Back After Wake
+
+If Wi-Fi returns after 10 to 20 seconds, or connects and drops several times, the cause can be the network rather than SleepManager. Some handhelds have trouble with Wi-Fi 7 routers and mesh systems that use one name for the 2.4, 5 and 6 GHz bands.
+
+To check, turn Wi-Fi off and on in Android's settings with the screen on. If it is just as slow, SleepManager is not the cause.
+
+1. Install the latest firmware for your device.
+2. If it is still slow, connect the handheld to a network without 6 GHz. Many routers can create a second network with its own name, often called **IoT**. Use 2.4 and 5 GHz with **WPA2** security.
+3. On the handheld, turn off **Auto-connect** for the first network, so that it does not switch back.
+
+On a Retroid Pocket Nova with a Wi-Fi 7 mesh, this brought Wi-Fi back in 2 seconds instead of 9 to 17.
+
+A guest network can also work, but it often blocks access to your other devices, which stops local sync and streaming.
+
+## Android Refuses to Install the Helper
+
+Android can warn that the Helper was made for an older version. This is normal: only such an app can control Wi-Fi. Press **More details**, then **Install anyway**. See [Compatibility Helper](https://github.com/Baggio94/SleepManager/wiki/Compatibility-Helper).
+
+## Deep Sleep Is Low With a Game Open
+
+Many emulators keep a silent sound output open, which stops the device from sleeping deeply. On devices with direct system control, turn on **Pause game sound** in **Sleep → Game & apps**. If the game plays sound through AAudio, it cannot be paused this way: choose another sound output in the emulator when there is one, or close the game before a long sleep.
+
+**Home** names the app that kept the device awake.
+
+## The Open Game Was Closed During Sleep
+
+Android can close a game when memory runs low, so save before a long sleep. On Retroid devices, "Clean process when standby" can also close it: turn on **Protect the open game** in **Sleep → Game & apps**.
+
+## Battery Saver Does Not Turn On
+
+Android does not turn Battery Saver on while the device is charging. Some devices also need a one-time setup, explained in **Sleep → Wireless & battery**. See [System Controls](https://github.com/Baggio94/SleepManager/wiki/System-Controls).
 
 ## Syncthing-Fork Does Not Stop or Resume
 
@@ -18,17 +50,11 @@ Make sure this option is enabled in Syncthing-Fork:
 
 Then confirm **Syncthing-Fork** is enabled in SleepManager.
 
-## BasicSync Does Not Respond
-
-Make sure **Allow remote control** is enabled in BasicSync.
-
-For state-aware sleep/wake control, use **BasicSync 3.18+**. Advanced completion-aware sync features require **BasicSync 3.19+**.
-
 ## RAOfflineProxy Does Not Start on Wake
 
 Confirm that RAOfflineProxy **v2.0.0-alpha1 or newer** is installed and that its Android battery usage is set to **Unrestricted** under **Settings → Apps → RAOfflineProxy → App battery usage**.
 
-If SleepManager shows **Control permission missing**, install/update RAOfflineProxy first and then reinstall/update SleepManager so Android can grant RAOfflineProxy's control permission.
+If SleepManager says **Reinstall SleepManager to control it**, install/update RAOfflineProxy first and then reinstall/update SleepManager so Android can grant RAOfflineProxy's control permission.
 
 Use **Activity → Copy log** to check the proxy state, queue state, pending ownership and any background-start error.
 
@@ -38,37 +64,31 @@ Open the official Tailscale Android app and confirm that you are signed in and t
 
 SleepManager reconnects Tailscale only when it performed the sleep disconnect.
 
-## JamesDSP Does Not Switch State
+## Closed-lid Protection Does Not Work
 
-Make sure a supported **JamesDSP Manager** or **RootlessJamesDSP** build is installed and that the JamesDSP integration is enabled in SleepManager.
-
-## Key Mapper Does Not Pause or Resume Mappings
-
-Confirm that **Key Mapper 4.7.0+** is installed, its accessibility service is enabled, and the **Key Mapper** switch is enabled under SleepManager's App Integrations.
-
-Open Key Mapper once if SleepManager shows the mapping state as **Unknown**. SleepManager deliberately avoids pausing mappings until Key Mapper has reported their state. Look for **Key Mapper pause requested** and **Key Mapper state restored** events in SleepManager's Activity log. These messages confirm the commands were requested; check Key Mapper's own **Running / Paused** status to verify that they took effect.
-
-## Closed-Lid Protection Does Not Work
-
-Make sure SleepManager detects a compatible lid sensor and that **Closed-Lid Protection** is enabled.
+Make sure SleepManager detects a compatible lid sensor and that **Closed-lid protection** is enabled in **Sleep → Lid & dock**. If Device check says that the lid sensor can't be read on an AYN device, turn off **Force SELinux**, then reopen SleepManager.
 
 If Android asks for **Device Admin** permission, it must be granted for SleepManager to return the device to sleep after a closed-lid false wake.
 
-## Custom Delay Does Not Trigger Correctly
+## The Delay Before Sleep Is Not Respected
 
-Make sure Android has granted the required **Exact Alarm** permission.
+A delay of one minute or more needs Android's **Exact alarms** permission. **About → Device check** shows whether it is allowed.
 
 ## SleepManager Unexpectedly Stops or Does Not Run Reliably in the Background
 
 Open:
 
-**About → Background Reliability**
+**About → Device check**
 
-Check **Battery Optimization** and **Unused App Restrictions**.
+Check **Unrestricted battery use** and **Unused app limits**.
 
 On Android 11+, you can also use **Activity → Copy log** to include recent Android process-exit information when available.
 
+## Android Says That SleepManager Is Still Active
 
+Android 13 and newer can show this when an app runs for a long time without a visible notification. SleepManager has to keep running to notice sleep and wake, so the message does not mean that something is wrong.
+
+Allow SleepManager's notifications to give Android the visible notification it expects: **About → Device check**, or **Settings → Apps → SleepManager → Notifications**. Do not press **Stop**: SleepManager would no longer act on sleep and wake.
 
 ## Still having an issue?
 

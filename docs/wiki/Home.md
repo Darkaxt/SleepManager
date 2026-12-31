@@ -15,6 +15,7 @@ SleepManager helps Android handhelds, phones and tablets use less battery while 
 
 - [System Controls](https://github.com/Baggio94/SleepManager/wiki/System-Controls)
 - [Sleep Behavior](https://github.com/Baggio94/SleepManager/wiki/Sleep-Behavior)
+- [Games & Apps](https://github.com/Baggio94/SleepManager/wiki/Games-and-Apps)
 - [Clamshell Options](https://github.com/Baggio94/SleepManager/wiki/Clamshell-Options)
 - [Advanced Sleep Conditions](https://github.com/Baggio94/SleepManager/wiki/Advanced-Sleep-Conditions)
 - [Battery Statistics](https://github.com/Baggio94/SleepManager/wiki/Battery-Statistics)
@@ -22,17 +23,8 @@ SleepManager helps Android handhelds, phones and tablets use less battery while 
 ## App Integrations
 
 - [Syncthing-Fork](https://github.com/Baggio94/SleepManager/wiki/Syncthing-Fork)
-- [BasicSync](https://github.com/Baggio94/SleepManager/wiki/BasicSync)
 - [RAOfflineProxy](https://github.com/Baggio94/SleepManager/wiki/RAOfflineProxy)
 - [Tailscale](https://github.com/Baggio94/SleepManager/wiki/Tailscale)
-- [JamesDSP](https://github.com/Baggio94/SleepManager/wiki/JamesDSP)
-- [Key Mapper](https://github.com/Baggio94/SleepManager/wiki/Key-Mapper)
-
-## Synchronization
-
-- [Advanced Sync Behavior](https://github.com/Baggio94/SleepManager/wiki/Advanced-Sync-Behavior)
-- [Periodic Sync](https://github.com/Baggio94/SleepManager/wiki/Periodic-Sync)
-- [Sync Then Stop](https://github.com/Baggio94/SleepManager/wiki/Sync-Then-Stop)
 
 ## Help & Support
 

@@ -13,6 +13,10 @@ object DeviceControlStore {
     private const val KEY_BATTERY_SAVER_CONSTANTS_PREVIOUS = "battery_saver_constants_previous"
     private const val KEY_CHARGING_SEPARATION_OWNED = "charging_separation_owned"
     private const val KEY_CHARGING_SEPARATION_PREVIOUS = "charging_separation_previous"
+    private const val KEY_PAUSED_GAMES = "paused_games"
+    private const val KEY_GUARDED_APPS = "apps_guarded_from_cleaning"
+    private const val KEY_OPEN_APP = "open_app_at_sleep"
+    private const val KEY_OPEN_APP_SINCE = "open_app_at_sleep_since"
     private const val KEY_LAST_SERVICE_RECOVERY = "last_service_recovery"
 
     data class OwnedState(
@@ -108,6 +112,51 @@ object DeviceControlStore {
         prefs(context).edit()
             .remove(KEY_CHARGING_SEPARATION_OWNED)
             .remove(KEY_CHARGING_SEPARATION_PREVIOUS)
+            .commit()
+    }
+
+    /** Apps SleepManager paused for sleep and still has to resume. */
+    fun pausedGames(context: Context): List<PausedGame> =
+        prefs(context).getStringSet(KEY_PAUSED_GAMES, null)
+            .orEmpty()
+            .mapNotNull(PausedGame::decode)
+
+    fun addPausedGame(context: Context, game: PausedGame) =
+        savePausedGames(context, pausedGames(context) + game)
+
+    fun removePausedGame(context: Context, game: PausedGame) =
+        savePausedGames(context, pausedGames(context) - game)
+
+    private fun savePausedGames(context: Context, games: List<PausedGame>) {
+        prefs(context).edit()
+            .putStringSet(KEY_PAUSED_GAMES, games.map(PausedGame::encode).toSet())
+            .commit()
+    }
+
+    /** Apps SleepManager added to the firmware's ignore list for this sleep. */
+    fun guardedApps(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_GUARDED_APPS, null).orEmpty().toSet()
+
+    fun setGuardedApps(context: Context, packages: Set<String>) {
+        prefs(context).edit().putStringSet(KEY_GUARDED_APPS, packages).commit()
+    }
+
+    data class OpenApp(val packageName: String, val sleepStartedAt: Long)
+
+    fun openAppAtSleep(context: Context): OpenApp? =
+        prefs(context).getString(KEY_OPEN_APP, null)
+            ?.let { OpenApp(it, prefs(context).getLong(KEY_OPEN_APP_SINCE, 0L)) }
+
+    fun setOpenAppAtSleep(context: Context, app: OpenApp?) {
+        prefs(context).edit()
+            .apply {
+                if (app == null) {
+                    remove(KEY_OPEN_APP).remove(KEY_OPEN_APP_SINCE)
+                } else {
+                    putString(KEY_OPEN_APP, app.packageName)
+                    putLong(KEY_OPEN_APP_SINCE, app.sleepStartedAt)
+                }
+            }
             .commit()
     }
 

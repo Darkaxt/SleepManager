@@ -1,5 +1,7 @@
 package com.med.sleepmanager.history
 
+import com.med.sleepmanager.rules.PowerStateRules
+
 /** Time window shown by the Stats history card. */
 enum class HistoryRange(val durationMs: Long) {
     DAY(24L * 60 * 60 * 1000),
@@ -31,6 +33,8 @@ data class BehaviorHistoryChart(
     /** Battery line, broken wherever recording was interrupted. */
     val batteryLines: List<List<HistoryBatteryPoint>>,
     val externalPower: List<HistorySpan>,
+    /** The part of [externalPower] during which the battery was really charging. */
+    val charging: List<HistorySpan>,
     val lidClosed: List<HistorySpan>,
     val externalDisplay: List<HistorySpan>,
     val hasLidData: Boolean,
@@ -54,20 +58,41 @@ data class BehaviorHistoryChart(
         }
 
     fun powerDuring(span: HistorySpan): PowerSummary {
-        val overlap = externalPower.sumOf { overlapMs(it, span) }
-        return when {
-            overlap <= 0L -> PowerSummary.ON_BATTERY
-            overlap >= span.durationMs -> PowerSummary.CHARGING
-            else -> PowerSummary.PARTLY_CHARGING
+        if (coverage(externalPower, span) == Coverage.NONE) return PowerSummary.ON_BATTERY
+        return when (coverage(charging, span)) {
+            Coverage.NONE -> PowerSummary.PLUGGED_IN_NOT_CHARGING
+            Coverage.WHOLE -> PowerSummary.CHARGING
+            Coverage.PART -> PowerSummary.PARTLY_CHARGING
         }
     }
 
-    enum class PowerSummary { ON_BATTERY, CHARGING, PARTLY_CHARGING }
+    fun lidClosedDuring(span: HistorySpan): Coverage = coverage(lidClosed, span)
+
+    fun externalDisplayDuring(span: HistorySpan): Coverage = coverage(externalDisplay, span)
+
+    private fun coverage(spans: List<HistorySpan>, during: HistorySpan): Coverage {
+        val overlap = spans.sumOf { overlapMs(it, during) }
+        return when {
+            overlap <= 0L -> Coverage.NONE
+            overlap >= during.durationMs -> Coverage.WHOLE
+            else -> Coverage.PART
+        }
+    }
+
+    enum class Coverage { NONE, PART, WHOLE }
+
+    enum class PowerSummary { ON_BATTERY, CHARGING, PARTLY_CHARGING, PLUGGED_IN_NOT_CHARGING }
 }
 
 object BehaviorHistoryChartBuilder {
     /** Recording points closer than this are treated as one continuous line. */
     private const val CONTINUITY_MS = 2_000L
+
+    /**
+     * Android reports "not charging" for a moment each time a cable is connected, and now
+     * and then around a full battery. Only a longer time means that it does not charge.
+     */
+    private const val NOT_CHARGING_NOTICED_MS = 60_000L
 
     fun build(
         sessions: List<BehaviorSession>,
@@ -75,7 +100,7 @@ object BehaviorHistoryChartBuilder {
         toMs: Long
     ): BehaviorHistoryChart {
         val window = HistorySpan(fromMs, toMs)
-        val visible = sessions
+        val visible = joinUnnoticedRestarts(sessions)
             .filter { it.endedAt > fromMs && it.startedAt < toMs && it.endedAt >= it.startedAt }
             .sortedBy { it.startedAt }
 
@@ -85,18 +110,24 @@ object BehaviorHistoryChartBuilder {
         }
 
         val power = mutableListOf<HistorySpan>()
+        val notCharging = mutableListOf<HistorySpan>()
         val lid = mutableListOf<HistorySpan>()
         val display = mutableListOf<HistorySpan>()
         var hasLid = false
         var hasDisplay = false
         visible.forEach { session ->
             val observations = session.observations.sortedBy { it.sequence }
+            var status: BatteryChargeStatus? = null
             observations.forEachIndexed { index, observation ->
+                status = observation.battery?.status ?: status
                 val end = observations.getOrNull(index + 1)?.wallTimeMs ?: session.endedAt
                 val span = clip(HistorySpan(observation.wallTimeMs, end), window)
                     ?: return@forEachIndexed
                 val context = observation.context
-                if (context.externalPowerConnected == true) power += span
+                if (context.externalPowerConnected == true) {
+                    power += span
+                    if (PowerStateRules.isNotCharging(status)) notCharging += span
+                }
                 if (context.lidClosed != null) hasLid = true
                 if (context.lidClosed == true) lid += span
                 if (context.externalDisplayConnected != null) hasDisplay = true
@@ -112,6 +143,10 @@ object BehaviorHistoryChartBuilder {
             gaps = gaps(visible, window),
             batteryLines = batteryLines(visible),
             externalPower = mergedPower,
+            charging = subtract(
+                mergedPower,
+                merge(notCharging).filter { it.durationMs > NOT_CHARGING_NOTICED_MS }
+            ),
             lidClosed = merge(lid),
             externalDisplay = merge(display),
             hasLidData = hasLid,
@@ -130,6 +165,49 @@ object BehaviorHistoryChartBuilder {
                 .sumOf { it.span.durationMs },
             averageStandbyDrainPerHour = averageStandbyDrain(activity)
         )
+    }
+
+    /** A longer stop could hide a sleep that did not cost one percent. */
+    private const val MAX_RESTART_MS = 60L * 60 * 1000
+
+    /**
+     * Android can restart the app while the device is in use. When it was awake
+     * before and after, in the same boot, at the same level and on the same
+     * power, nothing happened in between: one period, not two and a hole.
+     */
+    private fun joinUnnoticedRestarts(sessions: List<BehaviorSession>): List<BehaviorSession> {
+        val joined = mutableListOf<BehaviorSession>()
+        sessions.sortedBy { it.startedAt }.forEach { next ->
+            val previous = joined.lastOrNull()
+            if (previous != null && isUnnoticedRestart(previous, next)) {
+                joined[joined.lastIndex] = previous.copy(
+                    endedAt = next.endedAt,
+                    durationMs = next.endedAt - previous.startedAt,
+                    end = next.end,
+                    endBattery = next.endBattery,
+                    onBatteryThroughout = previous.onBatteryThroughout && next.onBatteryThroughout,
+                    protectedWakeCount = previous.protectedWakeCount + next.protectedWakeCount,
+                    observations = previous.observations + next.observations
+                )
+            } else {
+                joined += next
+            }
+        }
+        return joined
+    }
+
+    private fun isUnnoticedRestart(previous: BehaviorSession, next: BehaviorSession): Boolean {
+        // Stopped by the user: recording really was off.
+        if (previous.end != BehaviorSessionEnd.LAST_OBSERVATION) return false
+        if (previous.state != BehaviorState.AWAKE || next.state != BehaviorState.AWAKE) return false
+        if (next.startedAt - previous.endedAt !in 0..MAX_RESTART_MS) return false
+        val before = previous.observations.lastOrNull() ?: return false
+        val after = next.observations.firstOrNull() ?: return false
+        val percent = before.battery?.percent
+        val power = before.context.externalPowerConnected
+        return before.bootCount != null && before.bootCount == after.bootCount &&
+            percent != null && percent == after.battery?.percent &&
+            power != null && power == after.context.externalPowerConnected
     }
 
     private const val MIN_DRAIN_PERIOD_MS = 10L * 60 * 1000
@@ -179,9 +257,14 @@ object BehaviorHistoryChartBuilder {
                     line.addPoint(HistoryBatteryPoint(observation.wallTimeMs, it))
                 }
             }
-            session.endBattery?.displayPercent()?.let {
-                line.addPoint(HistoryBatteryPoint(session.endedAt, it))
-            }
+            val end =
+                if (session.end == BehaviorSessionEnd.ONGOING) {
+                    // Every change of level is recorded, so the last one still holds.
+                    line.lastOrNull()?.percent
+                } else {
+                    session.endBattery?.displayPercent()
+                }
+            end?.let { line.addPoint(HistoryBatteryPoint(session.endedAt, it)) }
             previousEnd = session.endedAt
         }
         return lines.filter { it.isNotEmpty() }
@@ -204,6 +287,19 @@ object BehaviorHistoryChartBuilder {
         val end = minOf(span.endMs, window.endMs)
         return if (end > start) HistorySpan(start, end) else null
     }
+
+    /** What is left of [spans] without [removed]; both are merged, so in order and apart. */
+    private fun subtract(spans: List<HistorySpan>, removed: List<HistorySpan>): List<HistorySpan> =
+        spans.flatMap { span ->
+            val left = mutableListOf<HistorySpan>()
+            var from = span.startMs
+            removed.filter { overlapMs(it, span) > 0 }.forEach { hole ->
+                if (hole.startMs > from) left += HistorySpan(from, hole.startMs)
+                from = maxOf(from, hole.endMs)
+            }
+            if (from < span.endMs) left += HistorySpan(from, span.endMs)
+            left
+        }
 
     private fun merge(spans: List<HistorySpan>): List<HistorySpan> {
         val merged = mutableListOf<HistorySpan>()

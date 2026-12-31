@@ -18,7 +18,9 @@ class BehaviorHistoryChartTest {
         percent: Int? = 90,
         run: String = "run-1",
         power: Boolean = false,
-        lid: Boolean? = null
+        lid: Boolean? = null,
+        status: BatteryChargeStatus =
+            if (power) BatteryChargeStatus.CHARGING else BatteryChargeStatus.DISCHARGING
     ) = BehaviorObservation(
         sequence = sequence,
         runId = run,
@@ -30,7 +32,7 @@ class BehaviorHistoryChartTest {
         context = BehaviorContext(externalPowerConnected = power, lidClosed = lid),
         battery = BehaviorBattery(
             percent,
-            status = if (power) BatteryChargeStatus.CHARGING else BatteryChargeStatus.DISCHARGING
+            status = status
         )
     )
 
@@ -126,6 +128,12 @@ class BehaviorHistoryChartTest {
             BehaviorHistoryChart.PowerSummary.ON_BATTERY,
             result.powerDuring(HistorySpan(base + 41 * minute, base + 49 * minute))
         )
+        assertEquals(BehaviorHistoryChart.Coverage.PART, result.lidClosedDuring(standby))
+        assertEquals(
+            BehaviorHistoryChart.Coverage.WHOLE,
+            result.lidClosedDuring(HistorySpan(base + 15 * minute, base + 30 * minute))
+        )
+        assertEquals(BehaviorHistoryChart.Coverage.NONE, result.externalDisplayDuring(standby))
     }
 
     @Test fun blockedFalseWakesAreCountedInsideTheWindow() {
@@ -172,6 +180,46 @@ class BehaviorHistoryChartTest {
         assertEquals(0.6, result.averageStandbyDrainPerHour!!, 1e-9)
     }
 
+    @Test fun aCableThatDoesNotChargeIsNotShownAsCharging() {
+        val result = chart(listOf(
+            observation(1, 0, BehaviorState.AWAKE, BehaviorEvent.START, power = true, percent = 60),
+            // The cable stays, but the battery drains for half an hour.
+            observation(2, 60, power = true, percent = 80, status = BatteryChargeStatus.DISCHARGING),
+            observation(3, 90, BehaviorState.AWAKE, power = true, percent = 79),
+            observation(4, 120, power = true, percent = 85)
+        ))
+        val (charging, draining, chargingAgain) = result.activity.map { result.powerDuring(it.span) }
+
+        assertEquals(BehaviorHistoryChart.PowerSummary.CHARGING, charging)
+        assertEquals(BehaviorHistoryChart.PowerSummary.PLUGGED_IN_NOT_CHARGING, draining)
+        assertEquals(BehaviorHistoryChart.PowerSummary.CHARGING, chargingAgain)
+        assertEquals(
+            listOf(
+                HistorySpan(base, base + 60 * minute),
+                HistorySpan(base + 90 * minute, base + 120 * minute)
+            ),
+            result.charging
+        )
+        // On external power all the same: it does not count as standby on battery.
+        assertNull(result.averageStandbyDrainPerHour)
+    }
+
+    @Test fun theMomentBeforeChargingStartsIsStillCharging() {
+        val result = chart(listOf(
+            observation(
+                1, 0, BehaviorState.AWAKE, BehaviorEvent.START,
+                power = true, status = BatteryChargeStatus.DISCHARGING
+            ),
+            observation(2, 1, BehaviorState.AWAKE, BehaviorEvent.BATTERY, power = true),
+            observation(3, 60, power = true)
+        ))
+        assertEquals(
+            BehaviorHistoryChart.PowerSummary.CHARGING,
+            result.powerDuring(result.activity.first().span)
+        )
+        assertEquals(result.externalPower, result.charging)
+    }
+
     @Test fun noOnBatteryStandbyMeansNoAverage() {
         val result = chart(listOf(
             observation(1, 0, event = BehaviorEvent.START, power = true),
@@ -198,5 +246,56 @@ class BehaviorHistoryChartTest {
 
     @Test fun noRecordingsMeansAnEmptyChart() {
         assertTrue(chart(emptyList()).isEmpty)
+    }
+
+    @Test fun theOngoingPeriodKeepsItsLastLevelUntilNow() {
+        val sessions = BehaviorTimeline.build(
+            listOf(
+                observation(1, 0, BehaviorState.AWAKE, BehaviorEvent.START, percent = 80),
+                observation(2, 20, BehaviorState.AWAKE, BehaviorEvent.BATTERY, percent = 79)
+            ),
+            activeRunId = "run-1",
+            nowWallTimeMs = base + 90 * minute,
+            nowElapsedTimeMs = 90 * minute
+        )
+        val result = BehaviorHistoryChartBuilder.build(sessions, base, base + 90 * minute)
+
+        assertEquals(
+            HistoryBatteryPoint(base + 90 * minute, 79.0),
+            result.batteryLines.single().last()
+        )
+    }
+
+    private fun restart(
+        before: BehaviorState = BehaviorState.AWAKE,
+        after: BehaviorState = BehaviorState.AWAKE,
+        percentAfter: Int = 100,
+        powerAfter: Boolean = true,
+        minutes: Long = 30
+    ) = chart(listOf(
+        observation(1, 0, before, BehaviorEvent.START, percent = 99, power = true),
+        observation(2, 10, before, BehaviorEvent.BATTERY, percent = 100, power = true),
+        observation(3, 10 + minutes, after, BehaviorEvent.START, percentAfter, "run-2", powerAfter),
+        observation(4, 100 + minutes, after, BehaviorEvent.BATTERY, 90, "run-2", powerAfter)
+    ))
+
+    @Test fun aRestartWhileNothingChangedIsOnePeriod() {
+        val result = restart()
+
+        assertTrue(result.gaps.isEmpty())
+        assertEquals(1, result.activity.size)
+        assertEquals(1, result.batteryLines.size)
+        assertEquals(130 * minute, result.awakeMs)
+    }
+
+    @Test fun aRestartThatMayHideSomethingStaysAGap() {
+        val doubtful = listOf(
+            restart(percentAfter = 98),
+            restart(powerAfter = false),
+            restart(minutes = 61),
+            restart(before = BehaviorState.STANDBY, after = BehaviorState.STANDBY),
+            restart(before = BehaviorState.STANDBY)
+        )
+        doubtful.forEach { assertEquals(1, it.gaps.size) }
     }
 }

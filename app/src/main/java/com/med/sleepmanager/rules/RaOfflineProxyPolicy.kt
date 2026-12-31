@@ -24,6 +24,15 @@ object RaOfflineProxyPolicy {
     const val MIN_SUPPORTED_API_VERSION = 1
     const val MAX_SUPPORTED_API_VERSION = 3
 
+    /** RAOfflineProxy may keep Wi-Fi on this long after the screen turns off, never longer. */
+    const val MAX_SLEEP_WAIT_MS = 5L * 60L * 1000L
+
+    /** A clock that moved back starts the wait again rather than making it longer. */
+    fun remainingSleepWaitMs(waitingSince: Long, now: Long): Long {
+        val waited = now - waitingSince
+        return if (waited < 0L) MAX_SLEEP_WAIT_MS else (MAX_SLEEP_WAIT_MS - waited).coerceAtLeast(0L)
+    }
+
     fun isSupportedApiVersion(version: Int?): Boolean =
         version != null && version in MIN_SUPPORTED_API_VERSION..MAX_SUPPORTED_API_VERSION
 

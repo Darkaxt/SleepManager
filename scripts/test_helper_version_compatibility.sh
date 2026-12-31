@@ -45,6 +45,20 @@ ensure_awake() {
   return 1
 }
 
+# sys.boot_completed is set before Android has told every app about the boot.
+# Until it has, a screen on or off can reach the app many seconds late.
+wait_for_boot_broadcasts() {
+  local deadline=$((SECONDS + 60))
+  until adb_target shell dumpsys user 2>/dev/null | grep -q 'RUNNING_UNLOCKED'; do
+    (( SECONDS < deadline )) || return 0
+    sleep 1
+  done
+  for _ in 1 2; do
+    sleep 2
+    adb_target shell timeout 45 am wait-for-broadcast-idle >/dev/null 2>&1 || true
+  done
+}
+
 run_case() {
   local test_name="$1"
   local log_name="$2"
@@ -80,6 +94,8 @@ adb_target shell pm path com.med.sleepmanager >/dev/null 2>&1 \
   || fail "Current Main is not installed"
 adb_target shell pm path com.med.sleepmanager.test >/dev/null 2>&1 \
   || fail "Instrumentation APK is not installed"
+
+wait_for_boot_broadcasts
 
 # Legacy Helpers without cycle correlation are no longer supported, so the
 # matrix starts from the current Helper installed by run_ci_helper_compatibility.sh.

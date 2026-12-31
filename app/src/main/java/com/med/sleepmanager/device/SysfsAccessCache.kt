@@ -10,7 +10,8 @@ import java.util.concurrent.ConcurrentHashMap
  * Some handheld firmware exposes sysfs nodes to shell/root but denies the
  * untrusted app domain through SELinux. Re-probing those paths on every UI
  * refresh creates repeated AVCs and unnecessary I/O, so paths proven
- * unreadable are skipped until the app process restarts.
+ * unreadable are skipped until the app process restarts. The input devices are
+ * tried once more each time the app is opened, see [retryInputAccess].
  */
 object SysfsAccessCache {
     private const val INPUT_CLASS_PATH = "/sys/class/input"
@@ -82,6 +83,16 @@ object SysfsAccessCache {
             }
             inputProbeComplete = true
             return cachedInputEventDirectories
+        }
+    }
+
+    /**
+     * The user can turn off Force SELinux while SleepManager runs. Opening the
+     * app again is enough: its service keeps the same process alive.
+     */
+    fun retryInputAccess() {
+        synchronized(this) {
+            if (blockedPaths.remove(INPUT_CLASS_PATH)) inputProbeComplete = false
         }
     }
 

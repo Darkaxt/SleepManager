@@ -9,6 +9,7 @@ object RaOfflineProxySleepStore {
     private const val KEY_WIFI = "wifi"
     private const val KEY_BLUETOOTH = "bluetooth"
     private const val KEY_UPDATED_AT = "updated_at"
+    private const val KEY_WAITING_SINCE = "waiting_since"
 
     enum class Phase {
         NONE,
@@ -24,7 +25,9 @@ object RaOfflineProxySleepStore {
         val cycleId: Long,
         val wifi: Boolean,
         val bluetooth: Boolean,
-        val updatedAt: Long
+        val updatedAt: Long,
+        /** When this sleep started to wait, whatever happened to the phase since. */
+        val waitingSince: Long
     ) {
         val pending: Boolean
             get() = phase != Phase.NONE && cycleId != 0L
@@ -48,7 +51,8 @@ object RaOfflineProxySleepStore {
             cycleId = p.getLong(KEY_CYCLE_ID, 0L),
             wifi = p.getBoolean(KEY_WIFI, false),
             bluetooth = p.getBoolean(KEY_BLUETOOTH, false),
-            updatedAt = p.getLong(KEY_UPDATED_AT, 0L)
+            updatedAt = p.getLong(KEY_UPDATED_AT, 0L),
+            waitingSince = p.getLong(KEY_WAITING_SINCE, 0L)
         )
     }
 
@@ -59,12 +63,20 @@ object RaOfflineProxySleepStore {
         wifi: Boolean,
         bluetooth: Boolean
     ) {
+        val now = System.currentTimeMillis()
+        val waitingSince =
+            current(context)
+                .takeIf { it.pending && it.cycleId == cycleId }
+                ?.waitingSince
+                ?.takeIf { it > 0L }
+                ?: now
         prefs(context).edit()
             .putString(KEY_PHASE, phase.name)
             .putLong(KEY_CYCLE_ID, cycleId)
             .putBoolean(KEY_WIFI, wifi)
             .putBoolean(KEY_BLUETOOTH, bluetooth)
-            .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
+            .putLong(KEY_UPDATED_AT, now)
+            .putLong(KEY_WAITING_SINCE, waitingSince)
             .commit()
     }
 

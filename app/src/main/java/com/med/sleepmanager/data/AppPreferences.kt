@@ -9,10 +9,18 @@ object AppPreferences {
     private const val KEY_WIFI = "wifi"
     private const val KEY_BLUETOOTH = "bluetooth"
     private const val KEY_BATTERY_SAVER_ACTION = "battery_saver_action"
+    private const val KEY_PAUSE_GAME = "pause_game_during_sleep"
+    private const val KEY_HIDE_FROM_RECENTS = "hide_from_recents"
+    private const val KEY_CLOSE_APPS = "close_apps_during_sleep"
+    private const val KEY_WARN_BLOCKED = "warn_when_sleep_is_blocked"
+    private const val KEY_ALLOWED_BLOCKERS = "apps_allowed_to_block_sleep"
+    private const val KEY_PROTECT_OPEN_APP = "protect_open_app_from_cleaning"
+    private const val KEY_RESTORE_FULL_SCREEN = "restore_full_screen_on_wake"
     private const val KEY_CHARGING_SEPARATION_LID = "charging_separation_lid"
     private const val KEY_SYNCTHING = "syncthing"
     private const val KEY_TAILSCALE = "tailscale"
     private const val KEY_RA_OFFLINE_PROXY = "raofflineproxy"
+    private const val KEY_WAIT_FOR_SLOT = "wait_for_slot"
     // Keep the original persisted key names so existing 0.6.x installs retain
     // their clamshell settings after the code-level generic naming cleanup.
     private const val KEY_LEGACY_THOR_PROTECTION = "thor_protection"
@@ -64,6 +72,57 @@ object AppPreferences {
         editor.apply()
     }
 
+    fun pauseGameDuringSleep(context: Context) =
+        prefs(context).getBoolean(KEY_PAUSE_GAME, false)
+
+    fun setPauseGameDuringSleep(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean(KEY_PAUSE_GAME, value).apply()
+
+    fun restoreFullScreenOnWake(context: Context) =
+        prefs(context).getBoolean(KEY_RESTORE_FULL_SCREEN, false)
+
+    fun setRestoreFullScreenOnWake(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean(KEY_RESTORE_FULL_SCREEN, value).apply()
+
+    /** Apps the user chose to close each time the device sleeps. */
+    fun closeAppsDuringSleep(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_CLOSE_APPS, null).orEmpty().toSet()
+
+    fun setCloseAppDuringSleep(context: Context, packageName: String, close: Boolean) {
+        val apps = closeAppsDuringSleep(context)
+        prefs(context).edit()
+            .putStringSet(KEY_CLOSE_APPS, if (close) apps + packageName else apps - packageName)
+            .apply()
+    }
+
+    fun warnWhenSleepIsBlocked(context: Context) =
+        prefs(context).getBoolean(KEY_WARN_BLOCKED, true)
+
+    fun setWarnWhenSleepIsBlocked(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean(KEY_WARN_BLOCKED, value).apply()
+
+    /** Apps the user prefers to keep open although they keep the device awake. */
+    fun appsAllowedToBlockSleep(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_ALLOWED_BLOCKERS, null).orEmpty().toSet()
+
+    fun allowAppToBlockSleep(context: Context, packageName: String) =
+        prefs(context).edit()
+            .putStringSet(KEY_ALLOWED_BLOCKERS, appsAllowedToBlockSleep(context) + packageName)
+            .apply()
+
+    fun protectOpenAppFromCleaning(context: Context) =
+        prefs(context).getBoolean(KEY_PROTECT_OPEN_APP, true)
+
+    fun setProtectOpenAppFromCleaning(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean(KEY_PROTECT_OPEN_APP, value).apply()
+
+    /** For handhelds that stop SleepManager when it is swiped away. */
+    fun hideFromRecents(context: Context) =
+        prefs(context).getBoolean(KEY_HIDE_FROM_RECENTS, false)
+
+    fun setHideFromRecents(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean(KEY_HIDE_FROM_RECENTS, value).apply()
+
     fun manageChargingSeparationWithLid(context: Context) =
         prefs(context).getBoolean(KEY_CHARGING_SEPARATION_LID, false)
 
@@ -85,6 +144,13 @@ object AppPreferences {
 
     fun setManageRaOfflineProxy(context: Context, value: Boolean) =
         prefs(context).edit().putBoolean(KEY_RA_OFFLINE_PROXY, value).apply()
+
+    /** On from the start: it only matters once slot. can say that it is busy. */
+    fun waitForSlot(context: Context) =
+        prefs(context).getBoolean(KEY_WAIT_FOR_SLOT, true)
+
+    fun setWaitForSlot(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean(KEY_WAIT_FOR_SLOT, value).apply()
 
     fun manageClosedLidProtection(context: Context) =
         prefs(context).getBoolean(KEY_LEGACY_THOR_PROTECTION, false)
@@ -184,12 +250,6 @@ object AppPreferences {
 
     fun setScheduleEndMinutes(context: Context, value: Int) =
         prefs(context).edit().putInt(KEY_SCHEDULE_END_MINUTES, value.coerceIn(0, 1439)).apply()
-
-    fun hasAdvancedConditions(context: Context): Boolean =
-        batteryConditionEnabled(context) ||
-            notChargingOnly(context) ||
-            batterySaverMode(context) != BATTERY_SAVER_IGNORE ||
-            scheduleEnabled(context)
 
     const val BATTERY_SAVER_IGNORE = "ignore"
     const val BATTERY_SAVER_ON = "on"

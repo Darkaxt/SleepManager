@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import com.med.sleepmanager.protocol.HelperCyclePolicy
@@ -44,6 +45,7 @@ open class SleepManagerHelperReceiver : BroadcastReceiver() {
         private const val KEY_BT_CHANGED = "bt_changed"
         private const val KEY_WIFI_MANAGED = "wifi_managed"
         private const val KEY_BT_MANAGED = "bt_managed"
+        private const val KEY_BT_TURNED_ON_AT = "bt_turned_on_at"
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
@@ -212,8 +214,17 @@ open class SleepManagerHelperReceiver : BroadcastReceiver() {
         val bluetooth = bluetoothAdapter(context)
 
         val wifiWasOn = safeWifiState(wifiManager)
-        val bluetoothWasOn = safeBluetoothState(bluetooth)
         val airplaneModeOn = isAirplaneModeOn(context)
+        val bluetoothWasOn =
+            HelperCyclePolicy.bluetoothOnBeforeSleep(
+                safeBluetoothState(bluetooth),
+                isBluetoothSettingOn(context),
+                HelperCyclePolicy.bluetoothJustTurnedOn(
+                    prefs.getLong(KEY_BT_TURNED_ON_AT, 0L),
+                    SystemClock.elapsedRealtime()
+                ),
+                airplaneModeOn
+            )
 
         val wifiChangeExpected = manageWifi && wifiWasOn
         val bluetoothChangeExpected = manageBluetooth && bluetoothWasOn
@@ -555,6 +566,10 @@ open class SleepManagerHelperReceiver : BroadcastReceiver() {
             prefs.edit()
                 .clear()
                 .putLong(KEY_LAST_RESTORED_CYCLE_ID, effectiveCycleId)
+                .putLong(
+                    KEY_BT_TURNED_ON_AT,
+                    if (bluetoothRestoreAttempted) SystemClock.elapsedRealtime() else 0L
+                )
                 .commit()
         } else {
             prefs.edit()
@@ -649,6 +664,18 @@ open class SleepManagerHelperReceiver : BroadcastReceiver() {
             ) == 1
         } catch (t: Throwable) {
             Log.e(TAG, "Unable to read Airplane mode state", t)
+            false
+        }
+
+    private fun isBluetoothSettingOn(context: Context): Boolean =
+        try {
+            Settings.Global.getInt(
+                context.contentResolver,
+                Settings.Global.BLUETOOTH_ON,
+                0
+            ) == 1
+        } catch (t: Throwable) {
+            Log.e(TAG, "Unable to read the Bluetooth setting", t)
             false
         }
 

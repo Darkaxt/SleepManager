@@ -3,6 +3,7 @@ package com.med.sleepmanager.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,6 +38,20 @@ class RaOfflineProxySleepStoreTest {
                 77L
             )
         )
+    }
+
+    @Test
+    fun theWaitKeepsItsStartThroughAllPhasesOfASleep() {
+        fun set(phase: RaOfflineProxySleepStore.Phase, cycleId: Long): Long {
+            RaOfflineProxySleepStore.set(context, phase, cycleId, wifi = true, bluetooth = false)
+            return RaOfflineProxySleepStore.current(context).waitingSince
+        }
+
+        val start = set(RaOfflineProxySleepStore.Phase.WAITING_FOR_SAFE_STATUS, 5L)
+        assertTrue(start > 0L)
+        Thread.sleep(20L)
+        assertEquals(start, set(RaOfflineProxySleepStore.Phase.WAITING_FOR_QUEUE, 5L))
+        assertTrue(set(RaOfflineProxySleepStore.Phase.WAITING_FOR_SAFE_STATUS, 6L) > start)
     }
 
     @Test

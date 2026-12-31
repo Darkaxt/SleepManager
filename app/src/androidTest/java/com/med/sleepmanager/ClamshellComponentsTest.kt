@@ -66,11 +66,7 @@ class ClamshellComponentsTest {
         assertTrue(powerTop < chargingTop)
 
         composeRule.onNodeWithText(
-            "Return the device to sleep after accidental wake-ups while the lid is still closed. External displays remain usable."
-        ).fetchSemanticsNode()
-
-        composeRule.onNodeWithText(
-            "With the lid closed and the device awake, press Power to put it back to sleep—docked or after disconnecting the external display. Off keeps the device's default behavior."
+            "Back to sleep if it wakes while the lid is closed"
         ).fetchSemanticsNode()
 
         composeRule.onNodeWithText("Thor", substring = true)

@@ -11,6 +11,9 @@ internal class SleepStopWaitState {
     var pendingSyncthing = false
     var pendingPostStopActions = false
 
+    /** The previous wake had not restored Syncthing yet: its record must survive. */
+    var syncthingRestoreCarried = false
+
     var startedAtElapsed = 0L
     var syncthingProbeInFlight = false
     var syncthingConfirmed = false
@@ -32,6 +35,7 @@ internal class SleepStopWaitState {
         pendingWifi = false
         pendingBluetooth = false
         pendingSyncthing = false
+        syncthingRestoreCarried = false
         pendingPostStopActions = false
     }
 
