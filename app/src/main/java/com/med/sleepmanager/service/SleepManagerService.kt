@@ -3652,7 +3652,7 @@ class SleepManagerService : Service() {
         }
         handler.removeCallbacks(resumeSleepRunnable)
         clearPendingSleepStopWait()
-        tailscaleVerifier.cancel()
+        tailscaleVerifier.stop()
         handler.removeCallbacks(closedLidGuardRunnable)
         handler.removeCallbacks(closedLidScreenOnRecheckRunnable)
         handler.removeCallbacks(dockDisconnectRunnable)

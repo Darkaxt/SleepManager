@@ -81,6 +81,7 @@ object TailscaleTransactionToken {
     private const val LEGACY_RESTORE = "restore"
     private const val VERIFY_DISCONNECT_PREFIX = "verify_disconnect:"
     private const val RESTORE_PREFIX = "restore:"
+    private const val DISCONNECT_AGAIN_PREFIX = "disconnect_again:"
 
     fun disconnectVerification(packageName: String): String {
         require(TailscaleTargetPolicy.isSupported(packageName)) {
@@ -96,6 +97,24 @@ object TailscaleTransactionToken {
         return "$RESTORE_PREFIX$packageName"
     }
 
+    /**
+     * A client that still has to be reconnected is being disconnected again
+     * for a new sleep. It stays the restore target all along.
+     */
+    fun disconnectAgain(packageName: String): String {
+        require(TailscaleTargetPolicy.isSupported(packageName)) {
+            "Unsupported Tailscale client package: $packageName"
+        }
+        return "$DISCONNECT_AGAIN_PREFIX$packageName"
+    }
+
+    fun disconnectAgainTarget(token: String?): String? =
+        if (token?.startsWith(DISCONNECT_AGAIN_PREFIX) == true) {
+            supportedSuffix(token, DISCONNECT_AGAIN_PREFIX)
+        } else {
+            null
+        }
+
     fun disconnectTarget(token: String?): String? =
         when {
             token == LEGACY_VERIFY_DISCONNECT -> TailscaleTargetPolicy.OFFICIAL_PACKAGE
@@ -109,7 +128,7 @@ object TailscaleTransactionToken {
             token == LEGACY_RESTORE -> TailscaleTargetPolicy.OFFICIAL_PACKAGE
             token?.startsWith(RESTORE_PREFIX) == true ->
                 supportedSuffix(token, RESTORE_PREFIX)
-            else -> null
+            else -> disconnectAgainTarget(token)
         }
 
     private fun supportedSuffix(token: String, prefix: String): String? =

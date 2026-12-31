@@ -29,6 +29,22 @@ class TailscaleTransactionTokenTest {
     }
 
     @Test
+    fun aClientDisconnectedAgainStaysTheRestoreTarget() {
+        TailscaleTargetPolicy.supportedPackages.forEach { client ->
+            val token = TailscaleTransactionToken.disconnectAgain(client)
+            assertEquals(client, TailscaleTransactionToken.disconnectAgainTarget(token))
+            assertEquals(client, TailscaleTransactionToken.restoreTarget(token))
+            assertNull(TailscaleTransactionToken.disconnectTarget(token))
+            assertNull(
+                TailscaleTransactionToken.disconnectAgainTarget(
+                    TailscaleTransactionToken.restore(client)
+                )
+            )
+        }
+        assertNull(TailscaleTransactionToken.restoreTarget("disconnect_again:other.vpn"))
+    }
+
+    @Test
     fun legacyTokensRemainOfficialTailscaleTransactions() {
         assertEquals(
             TailscaleTargetPolicy.OFFICIAL_PACKAGE,

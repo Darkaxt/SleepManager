@@ -26,6 +26,7 @@ class TailscaleVerifierTest {
     private inner class Clients : TailscaleClients {
         var owner: String? = null
         var obeysDisconnect = true
+        var reachable = true
         val sent = mutableListOf<String>()
 
         override fun isConnected() = owner != null
@@ -36,6 +37,7 @@ class TailscaleVerifierTest {
             )
 
         override fun sendDisconnect(packageName: String): Boolean {
+            if (!reachable) return false
             sent += "disconnect $packageName"
             if (obeysDisconnect && owner == packageName) owner = null
             return true
@@ -49,7 +51,9 @@ class TailscaleVerifierTest {
 
     private val clients = Clients()
 
-    private val verifier =
+    private var verifier = newVerifier()
+
+    private fun newVerifier() =
         TailscaleVerifier(
             context = context,
             clients = clients,
@@ -63,6 +67,12 @@ class TailscaleVerifierTest {
             onWakeReconnectVerified = { wakeFinished++ },
             onWakeRetriesExhausted = { exhausted++ }
         )
+
+    /** The process dies without a word; the next one finds only the saved record. */
+    private fun restart() {
+        scheduled.clear()
+        verifier = newVerifier()
+    }
 
     private fun runScheduled() {
         while (true) (scheduled.removeFirstOrNull() ?: return).run()
@@ -202,6 +212,98 @@ class TailscaleVerifierTest {
         assertEquals(TailscaleTransactionToken.restore(OFFICIAL_PACKAGE), token())
         assertEquals(0, wakeFinished)
         assertEquals(0, exhausted)
+    }
+
+    /** The second DISCONNECT is out and nothing has been checked yet. */
+    private fun restartWhileDisconnectingAgain(client: String) {
+        clients.obeysDisconnect = false
+        clients.owner = client
+        begin()
+        record(TailscaleTransactionToken.restore(client))
+        sleepAgain()
+        clients.sent.clear()
+
+        restart()
+
+        assertTrue(verifier.isSleepVerificationPending())
+        assertEquals(client, TailscaleTransactionToken.restoreTarget(token()))
+        verifier.scheduleSleepVerification(resetAttempts = true)
+    }
+
+    @Test
+    fun aRestartBeforeTheFirstCheck_stillWaitsForTheDisconnect() {
+        listOf(TAILDNS_PACKAGE, OFFICIAL_PACKAGE).forEach { client ->
+            sleepFinished = 0
+            restartWhileDisconnectingAgain(client)
+
+            repeat(3) { scheduled.removeFirst().run() }
+            assertEquals(0, sleepFinished)
+            assertTrue(verifier.isSleepVerificationPending())
+
+            clients.owner = null
+            runScheduled()
+            assertEquals(1, sleepFinished)
+            assertEquals(TailscaleTransactionToken.restore(client), token())
+            assertTrue(clients.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun aRestart_givesUpAfterAllChecksAndKeepsTheClient() {
+        listOf(TAILDNS_PACKAGE, OFFICIAL_PACKAGE).forEach { client ->
+            sleepFinished = 0
+            restartWhileDisconnectingAgain(client)
+            runScheduled()
+
+            assertEquals(1, sleepFinished)
+            assertEquals(TailscaleTransactionToken.restore(client), token())
+            assertFalse(verifier.isSleepVerificationPending())
+            assertTrue(clients.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun aWakeAfterTheRestart_settlesTheDisconnectAndThenReconnects() {
+        listOf(TAILDNS_PACKAGE, OFFICIAL_PACKAGE).forEach { client ->
+            restartWhileDisconnectingAgain(client)
+            awake = true
+            verifier.prepareForWake()
+            clients.owner = null
+            runScheduled()
+
+            assertTrue(verifier.consumeWakeRestoreNeeded())
+            assertEquals(TailscaleTransactionToken.restore(client), token())
+
+            verifier.scheduleWakeVerification()
+            clients.owner = client
+            runScheduled()
+            assertNull(token())
+            awake = false
+        }
+    }
+
+    @Test
+    fun anOrderlyStopKeepsThePhase_aCancelEndsIt() {
+        restartWhileDisconnectingAgain(TAILDNS_PACKAGE)
+        verifier.stop()
+        assertTrue(scheduled.isEmpty())
+        assertTrue(newVerifier().isSleepVerificationPending())
+
+        verifier.cancel()
+        assertFalse(verifier.isSleepVerificationPending())
+        assertEquals(TailscaleTransactionToken.restore(TAILDNS_PACKAGE), token())
+    }
+
+    @Test
+    fun aDisconnectThatCannotBeSent_leavesThePlainRestore() {
+        begin()
+        record(TailscaleTransactionToken.restore(TAILDNS_PACKAGE))
+        clients.reachable = false
+
+        assertFalse(verifier.disconnectAgain())
+
+        assertFalse(verifier.isSleepVerificationPending())
+        assertEquals(TailscaleTransactionToken.restore(TAILDNS_PACKAGE), token())
     }
 
     @Test
