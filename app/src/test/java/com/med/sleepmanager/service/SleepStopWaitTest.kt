@@ -19,7 +19,9 @@ class SleepStopWaitTest {
     private var stopped: Boolean? = false
     private var awakeHeld = false
 
-    private val wait =
+    private var wait = newWait()
+
+    private fun newWait() =
         SleepStopWait(
             context = context,
             executor = Executor { probes.addLast(it) },
@@ -112,6 +114,24 @@ class SleepStopWaitTest {
 
         assertEquals(listOf(true to false), ready)
         assertEquals(APP, restoreTarget())
+    }
+
+    @Test
+    fun aRestartAfterTheTimeout_keepsTheRecordForTheNextWake() {
+        sleepWithStopSent()
+        beginWait()
+
+        // The process dies; much later the next one finds the saved sleep.
+        scheduled.clear()
+        now += 60_000L
+        wait = newWait()
+        wait.resume(wifi = true, bluetooth = false, syncthing = true, elapsedMs = 60_000L)
+        wait.scheduleCheck(0L)
+        runAll()
+
+        assertEquals(listOf(true to false), ready)
+        assertEquals(APP, restoreTarget())
+        assertFalse(SleepCycleStore.completeIfRestored(context))
     }
 
     @Test

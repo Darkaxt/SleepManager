@@ -44,13 +44,18 @@ internal class SleepStopWait(
         restoreCarried: Boolean
     ) = start(wifi, bluetooth, syncthing, keepRecord = restoreCarried, elapsedMs = 0L)
 
-    /** @param elapsedMs how long ago the sleep began. */
+    /**
+     * Too late to tell whether STOP worked, so the saved record always stays:
+     * restoring once too often is harmless, never restoring is not.
+     *
+     * @param elapsedMs how long ago the sleep began.
+     */
     fun resume(
         wifi: Boolean,
         bluetooth: Boolean,
         syncthing: Boolean,
         elapsedMs: Long
-    ) = start(wifi, bluetooth, syncthing, keepRecord = false, elapsedMs = elapsedMs)
+    ) = start(wifi, bluetooth, syncthing, keepRecord = true, elapsedMs = elapsedMs)
 
     private fun start(
         wifi: Boolean,
