@@ -15,6 +15,12 @@
 - Battery Saver is confirmed by reading it back on every device, also where it uses Android's own
   settings instead of direct control.
 - A sleep that was open while updating from 0.9.1.3 is still restored.
+- Wi-Fi or Bluetooth that the Helper has only just turned on again counts as on for the next sleep, also
+  when the other of the two could not be restored at first.
+- After a restart during a second sleep, Wi-Fi still waits for the VPN to disconnect, and
+  Syncthing-Fork is still resumed on the next wake.
+- App integrations shows the name of the installed VPN app that Open starts, and that Tailscale and
+  TailDNS are both supported.
 - Main 1.0.0.1/code 590; Helper 1.1.8.1/code 1124; fork signing identity unchanged.
 
 ## 1.0.0 — 2026-12-31

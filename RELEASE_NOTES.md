@@ -24,6 +24,7 @@ The game and app options need direct system control, which recent compatible AYN
 
 - Wi-Fi no longer stays on for the whole sleep when RAOfflineProxy cannot be controlled, is busy or does not answer.
 - Wi-Fi and Bluetooth no longer stay on when the device goes back to sleep right after a wake, also when an app or the Helper is still finishing the previous wake. With the Helper, Bluetooth no longer stays on after a very short wake.
+- If the system restarts SleepManager during such a second sleep, Wi-Fi still waits for the VPN to disconnect, and Syncthing-Fork is still resumed on the next wake.
 - An app uninstalled during sleep no longer blocks the next sleeps.
 - With **Only when unplugged**, unplugging the device while it sleeps now starts the sleep actions.
 
@@ -55,3 +56,5 @@ This release is based on upstream 485438aaeac4d7cf332b3d06f99c41d3c2382ef2 (1.0.
 Both APKs use the existing permanent fork certificate and signature-protected Helper
 contract. Updates come only from Darkaxt/SleepManager; fork settings/data remain
 compatible. No device installation or validation is claimed.
+
+Audited by Astra at 5bf360b141c3bf032ced2737be6e1637769586ce: AUTHORIZE (7 findings fixed, 0 declined), deferred #28, #30, #31, #32, #35, #37.
