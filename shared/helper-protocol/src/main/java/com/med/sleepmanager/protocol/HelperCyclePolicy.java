@@ -81,6 +81,9 @@ public final class HelperCyclePolicy {
      */
     private static final long BLUETOOTH_REQUEST_FRESH_MS = 3_000L;
 
+    /** The same for Wi-Fi, which is not even reported as turning on at first. */
+    private static final long WIFI_REQUEST_FRESH_MS = 3_000L;
+
     /**
      * Right after a wake, Bluetooth is still turning on: Android reports it as
      * off, and its setting only follows about half a second later. Until then,
@@ -99,8 +102,31 @@ public final class HelperCyclePolicy {
 
     /** Both times count from the last start of the device; 0 means never. */
     public static boolean bluetoothJustTurnedOn(long requestedAt, long now) {
+        return justRequested(requestedAt, now, BLUETOOTH_REQUEST_FRESH_MS);
+    }
+
+    /**
+     * Wi-Fi that is still turning on would come on during the sleep, so it
+     * counts as on and gets switched off. In airplane mode an accepted request
+     * proves nothing: there, only what Android reports counts.
+     */
+    public static boolean wifiOnBeforeSleep(
+            boolean enabled,
+            boolean enabling,
+            boolean justTurnedOn,
+            boolean airplaneModeOn
+    ) {
+        return enabled || enabling || (justTurnedOn && !airplaneModeOn);
+    }
+
+    /** Both times count from the last start of the device; 0 means never. */
+    public static boolean wifiJustTurnedOn(long requestedAt, long now) {
+        return justRequested(requestedAt, now, WIFI_REQUEST_FRESH_MS);
+    }
+
+    private static boolean justRequested(long requestedAt, long now, long freshMs) {
         return requestedAt > 0L
                 && now >= requestedAt
-                && now - requestedAt < BLUETOOTH_REQUEST_FRESH_MS;
+                && now - requestedAt < freshMs;
     }
 }

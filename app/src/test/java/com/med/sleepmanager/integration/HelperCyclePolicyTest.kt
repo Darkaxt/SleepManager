@@ -123,6 +123,35 @@ class HelperCyclePolicyTest {
     }
 
     @Test
+    fun wifiStillTurningOnAfterAWake_countsAsOn() {
+        assertEquals(true, HelperCyclePolicy.wifiOnBeforeSleep(false, true, false, false))
+        // Accepted, but Android still reports it as off.
+        assertEquals(true, HelperCyclePolicy.wifiOnBeforeSleep(false, false, true, false))
+        assertEquals(true, HelperCyclePolicy.wifiOnBeforeSleep(true, false, false, false))
+    }
+
+    @Test
+    fun wifiThatWasOffBeforeTheFirstSleep_staysOff() {
+        assertEquals(false, HelperCyclePolicy.wifiJustTurnedOn(0L, 400L))
+        assertEquals(false, HelperCyclePolicy.wifiOnBeforeSleep(false, false, false, false))
+    }
+
+    @Test
+    fun wifiInAirplaneMode_countsOnlyAsReported() {
+        assertEquals(false, HelperCyclePolicy.wifiOnBeforeSleep(false, false, true, true))
+        assertEquals(true, HelperCyclePolicy.wifiOnBeforeSleep(false, true, false, true))
+        assertEquals(true, HelperCyclePolicy.wifiOnBeforeSleep(true, false, false, true))
+    }
+
+    @Test
+    fun wifiJustTurnedOn_lastsOnlyAFewSeconds() {
+        assertEquals(true, HelperCyclePolicy.wifiJustTurnedOn(10_000L, 10_000L))
+        assertEquals(true, HelperCyclePolicy.wifiJustTurnedOn(10_000L, 12_999L))
+        assertEquals(false, HelperCyclePolicy.wifiJustTurnedOn(10_000L, 13_000L))
+        assertEquals(false, HelperCyclePolicy.wifiJustTurnedOn(900_000L, 5_000L))
+    }
+
+    @Test
     fun bluetoothTurnedOnBeforeARestartOfTheDevice_doesNotCount() {
         assertEquals(false, HelperCyclePolicy.bluetoothJustTurnedOn(900_000L, 5_000L))
     }
