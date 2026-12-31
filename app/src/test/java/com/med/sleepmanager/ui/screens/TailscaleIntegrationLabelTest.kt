@@ -3,6 +3,7 @@ package com.med.sleepmanager.ui.screens
 import com.med.sleepmanager.integration.TailscaleTargetPolicy
 import com.med.sleepmanager.ui.state.HomeEnvironment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TailscaleIntegrationLabelTest {
@@ -83,6 +84,13 @@ class TailscaleIntegrationLabelTest {
 
         assertEquals(TailscaleTargetPolicy.TAILDNS_PACKAGE, openTarget)
         assertEquals("TailD", tailscaleIntegrationLabel(env, sharedFallback))
+    }
+
+    @Test
+    fun supportCaption_showsNextToAnInstalledNameOnly() {
+        assertEquals(sharedFallback, supportCaption("Tailscale", sharedFallback))
+        assertEquals(sharedFallback, supportCaption("TailD", sharedFallback))
+        assertNull(supportCaption(sharedFallback, sharedFallback))
     }
 
     @Test

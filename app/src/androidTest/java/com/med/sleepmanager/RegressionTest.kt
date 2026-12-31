@@ -146,6 +146,7 @@ class RegressionTest {
             contentDescription = "$tailscaleName toggle",
             available = TailscaleController.isInstalled(targetContext)
         )
+        assertTailscaleSupportCaption(tailscaleName)
         assertIntegrationToggleMatchesAvailability(
             contentDescription = "RAOfflineProxy toggle",
             available =
@@ -514,6 +515,23 @@ class RegressionTest {
         AppPreferences.setScheduleEnabled(targetContext, false)
         AppPreferences.setScheduleStartMinutes(targetContext, 23 * 60)
         AppPreferences.setScheduleEndMinutes(targetContext, 7 * 60)
+    }
+
+    /** The card names the installed client and, below it, every supported one. */
+    private fun assertTailscaleSupportCaption(installedName: String) {
+        val supported = targetContext.getString(R.string.integration_tailscale)
+        val caption =
+            composeRule.onNodeWithTag("integration_supported_apps", useUnmergedTree = true)
+        if (TailscaleController.isInstalled(targetContext) && installedName != supported) {
+            composeRule
+                .onNodeWithTag("integration_title_$installedName", useUnmergedTree = true)
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertTextEquals(installedName)
+            caption.performScrollTo().assertIsDisplayed().assertTextEquals(supported)
+        } else {
+            caption.assertDoesNotExist()
+        }
     }
 
     private fun assertIntegrationToggleMatchesAvailability(

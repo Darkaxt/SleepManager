@@ -81,12 +81,17 @@ internal fun tailscaleIntegrationLabel(
 internal fun tailscaleIntegrationName(environment: HomeEnvironment): String =
     tailscaleIntegrationLabel(environment, stringResource(R.string.integration_tailscale))
 
+/** Names every supported app below the installed one, unless the title already does. */
+internal fun supportCaption(title: String, supported: String): String? =
+    supported.takeUnless { it == title }
+
 private class AppRow(
     val kind: IntegrationKind,
     val installed: Boolean,
     @param:DrawableRes val icon: Int,
     @param:StringRes val title: Int,
     val displayTitle: String? = null,
+    @param:StringRes val supported: Int? = null,
     val managed: Boolean,
     val card: AppCard,
     val state: LiveState?,
@@ -155,6 +160,7 @@ internal fun IntegrationsCard(
             icon = R.drawable.ic_tailscale,
             title = R.string.integration_tailscale,
             displayTitle = env.tailscaleDisplayName?.trim()?.takeIf { it.isNotEmpty() },
+            supported = R.string.integration_tailscale,
             managed = manageTailscale,
             card = AppCardRules.given(
                 AppCardRules.tailscale(manageTailscale),
@@ -351,6 +357,14 @@ private fun AppCardView(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
                         color = content
+                    )
+                }
+                app.supported?.let { supportCaption(title, stringResource(it)) }?.let { caption ->
+                    Text(
+                        caption,
+                        modifier = Modifier.testTag("integration_supported_apps"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = quiet
                     )
                 }
                 Text(
