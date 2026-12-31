@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -38,7 +37,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -88,9 +85,7 @@ import com.med.sleepmanager.rules.FullScreenRules
 import com.med.sleepmanager.rules.SleepReportRules
 import com.med.sleepmanager.ui.AppSection
 import com.med.sleepmanager.ui.components.AppMessageHost
-import com.med.sleepmanager.ui.components.AttentionCard
 import com.med.sleepmanager.ui.components.BottomNavigation
-import com.med.sleepmanager.ui.components.ClamshellOptionsCard
 import com.med.sleepmanager.ui.components.ControllerHints
 import com.med.sleepmanager.ui.components.LocalPageScroll
 import com.med.sleepmanager.ui.components.PageScroll
@@ -109,7 +104,6 @@ import com.med.sleepmanager.ui.controller.controllerScroll
 import com.med.sleepmanager.ui.controller.focusRing
 import com.med.sleepmanager.ui.controller.hintWhileFocused
 import com.med.sleepmanager.ui.controller.notEnteredSideways
-import com.med.sleepmanager.ui.controller.onFocusEnter
 import com.med.sleepmanager.ui.controller.returnsToPage
 import com.med.sleepmanager.ui.feedbackChange
 import com.med.sleepmanager.ui.state.HomeEnvironment
@@ -122,14 +116,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** On a wide screen, the Sleep page shows its list and the open category together. */
-private class SleepPanes {
-    var sideBySide = false
-    var shown: SleepCategory? = null
-    var inOptions = false
-    var visits = 0
-}
 
 /** Pages opened from another page; B or Back returns to it. */
 internal enum class SubPage { DEVICE_CHECK, INSTALL_HELPER, BATTERY_SAVER_SETUP, CLOSE_APPS, SETTINGS }
@@ -241,7 +227,6 @@ internal fun SleepManagerScreen(
     val capabilities = liveState.currentDeviceControlCapabilities
     val batterySaverSupported = capabilities?.batterySaverControl == true
     val batterySaverNeedsSetup = capabilities?.batterySaverNeedsSetup == true
-    val batterySaverShown = batterySaverSupported || batterySaverNeedsSetup
     val chargingSeparationSupported =
         environment.closedLidProtectionSupported && capabilities?.chargingSeparationControl == true
     val statusBarFixSupported =
@@ -729,267 +714,75 @@ internal fun SleepManagerScreen(
                                 }
                             }
 
-                            AppSection.SLEEP -> {
-                                val categories =
-                                    SleepCategory.available(environment, isExpectedThorClamshell)
-                                val content: @Composable (SleepCategory) -> Unit = { category ->
-                                    // Reading the revision redraws options kept only in preferences.
-                                    key(localRevision) {
-                                    when (category) {
-                                        SleepCategory.WIRELESS -> WirelessOptions(
-                                            wifiReady = environment.wifiControlReady,
-                                            bluetoothReady = environment.bluetoothControlReady,
-                                            manageWifi = liveState.manageWifiEnabled,
-                                            manageBluetooth = liveState.manageBluetoothEnabled,
-                                            batterySaverSupported = batterySaverSupported,
-                                            batterySaverNeedsSetup = batterySaverNeedsSetup,
-                                            manageBatterySaver = liveState.manageBatterySaverEnabled,
-                                            wifiOn = liveState.currentWifiState,
-                                            bluetoothOn = liveState.currentBluetoothState,
-                                            batterySaverOn = liveState.currentBatterySaverState,
-                                            onWifiChange = onManageWifiChange,
-                                            onBluetoothChange = onManageBluetoothChange,
-                                            onBatterySaverChange = ::changeBatterySaver,
-                                            onSetUpBatterySaver = { open(SubPage.BATTERY_SAVER_SETUP) },
-                                            onOpenDeviceCheck = { open(SubPage.DEVICE_CHECK) }
-                                        )
-
-                                        SleepCategory.RUNNING_GAME -> {
-                                            val cleaning = environment.backgroundCleaning
-                                            RunningGameOptions(
-                                                pauseSound = liveState.pauseGameEnabled,
-                                                statusBarFixSupported = statusBarFixSupported,
-                                                statusBarFix = liveState.restoreFullScreenEnabled,
-                                                warnWhenBlocked = AppPreferences.warnWhenSleepIsBlocked(context),
-                                                cleanerActive =
-                                                    cleaning?.enabled == true && !cleaning.closesOpenApp,
-                                                protectFromCleaner =
-                                                    AppPreferences.protectOpenAppFromCleaning(context),
-                                                appsToClose =
-                                                    (
-                                                        AppPreferences.closeAppsDuringSleep(context) -
-                                                            environment.missingAppsToClose
-                                                    ).size,
-                                                onPauseSoundChange = onPauseGameChange,
-                                                onStatusBarFixChange = onRestoreFullScreenChange,
-                                                onWarnWhenBlockedChange = {
-                                                    AppPreferences.setWarnWhenSleepIsBlocked(context, it)
-                                                    localRevision++
-                                                },
-                                                onProtectFromCleanerChange = {
-                                                    AppPreferences.setProtectOpenAppFromCleaning(context, it)
-                                                    localRevision++
-                                                },
-                                                onChooseApps = { open(SubPage.CLOSE_APPS) }
-                                            )
-                                        }
-
-                                        SleepCategory.SAVE_SYNC, SleepCategory.INTEGRATIONS -> {
-                                            val syncShown = SleepCategory.SAVE_SYNC in categories
-                                            IntegrationsCard(
-                                                kinds =
-                                                    when {
-                                                        category == SleepCategory.SAVE_SYNC ->
-                                                            setOf(IntegrationKind.SAVE_SYNC)
-                                                        syncShown -> setOf(IntegrationKind.OTHER)
-                                                        else -> IntegrationKind.entries.toSet()
-                                                    },
-                                                environment = environment,
-                                                managerEnabled = managerEnabled,
-                                                manageSyncthing = liveState.manageSyncthingEnabled,
-                                                manageTailscale = liveState.manageTailscaleEnabled,
-                                                manageRaOfflineProxy = liveState.manageRaOfflineProxyEnabled,
-                                                waitForSlot = liveState.waitForSlotEnabled,
-                                                syncthingState = liveState.currentSyncthingState,
-                                                tailscaleConnected = liveState.currentTailscaleConnected,
-                                                raOfflineProxyStatus = liveState.currentRaOfflineProxyStatus,
-                                                raOfflineProxyStatusProbeComplete =
-                                                    liveState.raOfflineProxyStatusProbeComplete,
-                                                context = context,
-                                                onServiceRefreshRequested = onServiceRefreshRequested,
-                                                onManageSyncthingChange = onManageSyncthingChange,
-                                                onManageTailscaleChange = onManageTailscaleChange,
-                                                onManageRaOfflineProxyChange = onManageRaOfflineProxyChange,
-                                                onWaitForSlotChange = onWaitForSlotChange,
-                                                onOpenRaOfflineProxySettingsRequested =
-                                                    onOpenRaOfflineProxySettingsRequested,
-                                                onRequestRaOfflineProxyControlPermissionRequested =
-                                                    onRequestRaOfflineProxyControlPermissionRequested,
-                                                onRestoreSyncthingRequested = onRestoreSyncthingRequested,
-                                                onSelectSyncthing = ::selectSyncthing
-                                            )
-                                        }
-
-                                        SleepCategory.LID ->
-                                            if (environment.closedLidProtectionSupported) {
-                                                ClamshellOptionsCard(
-                                                    closedLidProtectionEnabled =
-                                                        liveState.closedLidProtectionEnabled &&
-                                                            environment.closedLidAdminActive,
-                                                    chargingSeparationSupported = chargingSeparationSupported,
-                                                    chargingSeparationEnabled =
-                                                        liveState.chargingSeparationWithLidEnabled,
-                                                    sleepOnExternalDisplayDisconnect =
-                                                        liveState.dockDisconnectSleeps,
-                                                    powerButtonSleepSupported =
-                                                        environment.closedLidPowerSupported,
-                                                    powerButtonSleepsWithLidClosed =
-                                                        liveState.closedLidPowerSleeps,
-                                                    onClosedLidProtectionChange = {
-                                                        onClosedLidProtectionChangeRequested(it)
-                                                        onRefreshRequested()
-                                                    },
-                                                    onChargingSeparationChange = {
-                                                        onChargingSeparationWithLidChange(it)
-                                                        onServiceRefreshRequested()
-                                                    },
-                                                    onSleepOnExternalDisplayDisconnectChange =
-                                                        onDockDisconnectSleepsChange,
-                                                    onPowerButtonSleepsWithLidClosedChange =
-                                                        onClosedLidPowerSleepsChange
-                                                )
-                                            } else {
-                                                AttentionCard(
-                                                    title = stringResource(R.string.clamshell_lid_sensor_unavailable),
-                                                    text = stringResource(R.string.check_lid_problem),
-                                                    onClick = onOpenSystemSettingsRequested
-                                                )
-                                            }
-
-                                        SleepCategory.CONDITIONS -> ConditionOptions(
-                                            delayMs = liveState.sleepDelayMs,
-                                            batteryConditionEnabled = liveState.batteryConditionEnabled,
-                                            batteryBelowPercent = liveState.batteryBelowPercent,
-                                            notChargingOnly = liveState.notChargingOnly,
-                                            batterySaverMode = liveState.batterySaverMode,
-                                            scheduleEnabled = liveState.scheduleEnabled,
-                                            scheduleStartMinutes = liveState.scheduleStartMinutes,
-                                            scheduleEndMinutes = liveState.scheduleEndMinutes,
-                                            batteryPercent = batteryDashboard.currentPercent,
-                                            power = batteryDashboard.currentPower,
-                                            batterySaverOn = liveState.currentBatterySaverState,
-                                            onDelayChange = { delay ->
-                                                if (delay < SleepDelays.FIRST_ALARM_DELAY_MS) {
-                                                    onCustomDelayEnabledChange(false)
-                                                    onSleepGraceChange(delay)
-                                                } else {
-                                                    onCustomDelayChange(delay)
-                                                    if (onCanScheduleExactAlarmsRequested()) {
-                                                        onCustomDelayEnabledChange(true)
-                                                        onSleepGraceChange(0L)
-                                                    } else {
-                                                        onRequestExactAlarmAccessRequested()
-                                                    }
-                                                }
-                                            },
-                                            onBatteryConditionEnabledChange = onBatteryConditionEnabledChange,
-                                            onBatteryBelowPercentChange = onBatteryBelowPercentChange,
-                                            onNotChargingOnlyChange = onNotChargingOnlyChange,
-                                            onBatterySaverModeChange = {
-                                                onBatterySaverModeChange(it)
-                                                if (it != AppPreferences.BATTERY_SAVER_IGNORE) {
-                                                    onManageBatterySaverChange(false)
-                                                }
-                                            },
-                                            onScheduleEnabledChange = onScheduleEnabledChange,
-                                            onScheduleStartChange = onScheduleStartMinutesChange,
-                                            onScheduleEndChange = onScheduleEndMinutesChange
-                                        )
-                                    }
-                                    }
-                                }
-
-                                val opened = openCategory?.takeIf { it in categories }
-                                val twoPanes = pageWidth >= 620.dp
-                                SideEffect {
-                                    panes.sideBySide = twoPanes
-                                    panes.shown = opened ?: categories.first()
-                                }
-                                PageHeader(
-                                    if (!twoPanes && opened != null) {
-                                        opened.title(batterySaverShown)
-                                    } else {
-                                        stringResource(R.string.sleep_page_title)
-                                    }
-                                ) {
-                                    if (twoPanes || opened == null) {
-                                        QuietButton(
-                                            stringResource(
-                                                when {
-                                                    recommendedOn -> R.string.setup_recommended_on
-                                                    pageWidth >= 480.dp -> R.string.setup_use_recommended
-                                                    else -> R.string.setup_use_recommended_short
-                                                }
-                                            ),
-                                            onClick = ::applyRecommended,
-                                            modifier = Modifier.testTag("sleep_use_recommended")
-                                        )
-                                    } else {
-                                        QuietButton(
-                                            stringResource(R.string.back_to_list),
-                                            onClick = { openCategory = null },
-                                            modifier = Modifier.testTag("back_to_categories")
-                                        )
-                                    }
-                                }
-                                if (twoPanes) {
-                                    val shown = opened ?: categories.first()
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                    ) {
-                                        Column(
-                                            Modifier
-                                                // From the options, back to the open category.
-                                                .onFocusEnter(setOf(FocusDirection.Left)) {
-                                                    focusMemory.request(shown.name)
-                                                }
-                                                .width(232.dp)
-                                                .controllerScroll(categoryScroll)
-                                                .fadingEdges(categoryScroll)
-                                                .verticalScroll(categoryScroll)
-                                                .padding(bottom = 12.dp)
-                                        ) {
-                                            SleepCategoryList(
-                                                categories,
-                                                shown,
-                                                liveState,
-                                                environment,
-                                                batterySaverShown
-                                            ) { open(it) }
-                                        }
-                                        Column(
-                                            Modifier
-                                                .weight(1f)
-                                                .testTag("main_list")
-                                                .focusRequester(optionsFocus)
-                                                .onFocusChanged { panes.inOptions = it.hasFocus }
-                                                .focusGroup()
-                                                .controllerScroll(currentScrollState)
-                                                .fadingEdges(currentScrollState)
-                                                .verticalScroll(currentScrollState)
-                                                .padding(bottom = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            content(shown)
-                                        }
-                                    }
-                                } else {
-                                    ScrollPage(currentScrollState) {
-                                        if (opened == null) {
-                                            SleepCategoryList(
-                                                categories,
-                                                null,
-                                                liveState,
-                                                environment,
-                                                batterySaverShown
-                                            ) { open(it) }
-                                        } else {
-                                            content(opened)
-                                        }
-                                    }
-                                }
-                            }
+                            AppSection.SLEEP -> SleepSection(
+                                context = context,
+                                liveState = liveState,
+                                environment = environment,
+                                batteryDashboard = batteryDashboard,
+                                config = SleepSectionConfig(
+                                    batterySaverSupported = batterySaverSupported,
+                                    batterySaverNeedsSetup = batterySaverNeedsSetup,
+                                    chargingSeparationSupported = chargingSeparationSupported,
+                                    statusBarFixSupported = statusBarFixSupported,
+                                    lidExpected = isExpectedThorClamshell,
+                                    recommendedOn = recommendedOn
+                                ),
+                                openCategory = openCategory,
+                                localRevision = localRevision,
+                                pageWidth = pageWidth,
+                                panes = panes,
+                                focusMemory = focusMemory,
+                                categoryScroll = categoryScroll,
+                                currentScrollState = currentScrollState,
+                                optionsFocus = optionsFocus,
+                                callbacks = SleepSectionCallbacks(
+                                    onOpenCategory = ::open,
+                                    onCloseCategory = { openCategory = null },
+                                    onOpenSubPage = ::open,
+                                    onApplyRecommended = ::applyRecommended,
+                                    onRefreshRequested = onRefreshRequested,
+                                    onServiceRefreshRequested = onServiceRefreshRequested,
+                                    onLocalRevisionChanged = { localRevision++ },
+                                    onManageWifiChange = onManageWifiChange,
+                                    onManageBluetoothChange = onManageBluetoothChange,
+                                    onManageBatterySaverChange = onManageBatterySaverChange,
+                                    onChangeBatterySaver = ::changeBatterySaver,
+                                    onPauseGameChange = onPauseGameChange,
+                                    onRestoreFullScreenChange = onRestoreFullScreenChange,
+                                    onManageSyncthingChange = onManageSyncthingChange,
+                                    onManageTailscaleChange = onManageTailscaleChange,
+                                    onManageRaOfflineProxyChange = onManageRaOfflineProxyChange,
+                                    onWaitForSlotChange = onWaitForSlotChange,
+                                    onOpenRaOfflineProxySettingsRequested =
+                                        onOpenRaOfflineProxySettingsRequested,
+                                    onRequestRaOfflineProxyControlPermissionRequested =
+                                        onRequestRaOfflineProxyControlPermissionRequested,
+                                    onRestoreSyncthingRequested = onRestoreSyncthingRequested,
+                                    onSelectSyncthing = ::selectSyncthing,
+                                    onClosedLidProtectionChangeRequested =
+                                        onClosedLidProtectionChangeRequested,
+                                    onChargingSeparationWithLidChange =
+                                        onChargingSeparationWithLidChange,
+                                    onDockDisconnectSleepsChange = onDockDisconnectSleepsChange,
+                                    onClosedLidPowerSleepsChange = onClosedLidPowerSleepsChange,
+                                    onOpenSystemSettingsRequested = onOpenSystemSettingsRequested,
+                                    onSleepGraceChange = onSleepGraceChange,
+                                    onCustomDelayEnabledChange = onCustomDelayEnabledChange,
+                                    onCustomDelayChange = onCustomDelayChange,
+                                    onCanScheduleExactAlarmsRequested =
+                                        onCanScheduleExactAlarmsRequested,
+                                    onRequestExactAlarmAccessRequested =
+                                        onRequestExactAlarmAccessRequested,
+                                    onBatteryConditionEnabledChange =
+                                        onBatteryConditionEnabledChange,
+                                    onBatteryBelowPercentChange = onBatteryBelowPercentChange,
+                                    onNotChargingOnlyChange = onNotChargingOnlyChange,
+                                    onBatterySaverModeChange = onBatterySaverModeChange,
+                                    onScheduleEnabledChange = onScheduleEnabledChange,
+                                    onScheduleStartMinutesChange = onScheduleStartMinutesChange,
+                                    onScheduleEndMinutesChange = onScheduleEndMinutesChange
+                                )
+                            )
 
                             AppSection.STATS -> {
                                 PageHeader(stringResource(currentSection.titleRes))
@@ -1105,7 +898,7 @@ private fun blockerOf(
 private const val SOUND_SUFFIX = " sound"
 
 @Composable
-private fun PageHeader(title: String, action: @Composable () -> Unit = {}) {
+internal fun PageHeader(title: String, action: @Composable () -> Unit = {}) {
     Row(
         modifier = Modifier
             .notEnteredSideways()
