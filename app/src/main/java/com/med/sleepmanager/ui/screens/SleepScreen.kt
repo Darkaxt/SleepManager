@@ -114,21 +114,20 @@ internal enum class SleepCategory {
             RUNNING_GAME -> stringResource(R.string.category_running_game_description)
             SAVE_SYNC ->
                 names(
-                    R.string.home_syncthing_fork to (environment.selectedSyncthingTarget != null)
+                    stringResource(R.string.home_syncthing_fork) to (environment.selectedSyncthingTarget != null)
                 )
             INTEGRATIONS ->
                 names(
-                    R.string.integration_slot to environment.slotAvailable,
-                    R.string.integration_tailscale to environment.tailscaleInstalled,
-                    R.string.integration_raofflineproxy to environment.raOfflineProxyInstalled
+                    stringResource(R.string.integration_slot) to environment.slotAvailable,
+                    tailscaleIntegrationName(environment) to environment.tailscaleInstalled,
+                    stringResource(R.string.integration_raofflineproxy) to environment.raOfflineProxyInstalled
                 ).ifEmpty { stringResource(R.string.category_integrations_none) }
             LID -> stringResource(R.string.category_lid_description)
             CONDITIONS -> conditionsSummary(uiState)
         }
 
-    @Composable
-    private fun names(vararg apps: Pair<Int, Boolean>): String =
-        apps.filter { it.second }.map { stringResource(it.first) }.joinToString(", ")
+    private fun names(vararg apps: Pair<String, Boolean>): String =
+        apps.filter { it.second }.joinToString(", ") { it.first }
 
     companion object {
         /** A section without any usable option on this device is not shown. */

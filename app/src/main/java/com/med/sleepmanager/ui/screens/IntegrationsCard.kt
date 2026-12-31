@@ -67,11 +67,26 @@ import com.med.sleepmanager.ui.state.HomeEnvironment
 /** Sync apps have their own section; everything else is an integration. */
 internal enum class IntegrationKind { SAVE_SYNC, OTHER }
 
+/**
+ * Installed VPN client name for the package that [TailscaleController.open]
+ * would start, falling back to the shared support wording when unavailable.
+ */
+internal fun tailscaleIntegrationLabel(
+    environment: HomeEnvironment,
+    fallback: String
+): String =
+    environment.tailscaleDisplayName?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
+
+@Composable
+internal fun tailscaleIntegrationName(environment: HomeEnvironment): String =
+    tailscaleIntegrationLabel(environment, stringResource(R.string.integration_tailscale))
+
 private class AppRow(
     val kind: IntegrationKind,
     val installed: Boolean,
     @param:DrawableRes val icon: Int,
     @param:StringRes val title: Int,
+    val displayTitle: String? = null,
     val managed: Boolean,
     val card: AppCard,
     val state: LiveState?,
@@ -139,6 +154,7 @@ internal fun IntegrationsCard(
             installed = env.tailscaleInstalled,
             icon = R.drawable.ic_tailscale,
             title = R.string.integration_tailscale,
+            displayTitle = env.tailscaleDisplayName?.trim()?.takeIf { it.isNotEmpty() },
             managed = manageTailscale,
             card = AppCardRules.given(
                 AppCardRules.tailscale(manageTailscale),
@@ -260,7 +276,7 @@ private fun AppCardView(
     onAction: (AppCardAction) -> Unit
 ) {
     val card = app.card
-    val title = stringResource(app.title)
+    val title = app.displayTitle ?: stringResource(app.title)
     val content = if (card.problem) OnProblemColor else MaterialTheme.colorScheme.onSurface
     val quiet = if (card.problem) OnProblemColor else MaterialTheme.colorScheme.onSurfaceVariant
     val buttonFocus = remember { FocusRequester() }

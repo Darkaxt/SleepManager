@@ -44,6 +44,7 @@ internal data class HomeEnvironment(
     val syncthingTargets: List<SyncthingController.Target>,
     val selectedSyncthingTarget: SyncthingController.Target?,
     val tailscaleInstalled: Boolean,
+    val tailscaleDisplayName: String? = null,
     val tailscaleVersion: String?,
     val raOfflineProxyInstalled: Boolean,
     val raOfflineProxyVersion: String?,
@@ -88,7 +89,8 @@ internal data class HomeEnvironment(
             val directRadio = RadioController.directAvailable()
             val helperInstalled = HelperController.isInstalled(context)
             val helperNeedsChecks = helperInstalled && !directRadio
-            val tailscaleInstalled = TailscaleController.isInstalled(context)
+            val tailscalePackage = TailscaleController.selectedPackage(context)
+            val tailscaleInstalled = tailscalePackage != null
             val raInstalled = RaOfflineProxyController.isInstalled(context)
             val raControlPermission =
                 raInstalled && RaOfflineProxyController.hasControlPermission(context)
@@ -117,8 +119,10 @@ internal data class HomeEnvironment(
                 syncthingTargets = SyncthingController.installedTargets(context),
                 selectedSyncthingTarget = SyncthingController.selectedTarget(context),
                 tailscaleInstalled = tailscaleInstalled,
+                tailscaleDisplayName =
+                    tailscalePackage?.let { TailscaleController.displayName(context, it) },
                 tailscaleVersion =
-                    if (tailscaleInstalled) TailscaleController.versionName(context) else null,
+                    tailscalePackage?.let { TailscaleController.versionName(context) },
                 raOfflineProxyInstalled = raInstalled,
                 raOfflineProxyVersion =
                     if (raInstalled) RaOfflineProxyController.versionName(context) else null,
