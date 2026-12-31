@@ -2,7 +2,7 @@ package com.med.sleepmanager.service
 
 /**
  * Mutable state for the STOP-confirmation gate that runs before disruptive
- * sleep actions. The service still owns orchestration; this class only keeps
+ * sleep actions. SleepStopWait does the work; this class only keeps
  * the pending options, timing and async verification generation together.
  */
 internal class SleepStopWaitState {
@@ -11,8 +11,8 @@ internal class SleepStopWaitState {
     var pendingSyncthing = false
     var pendingPostStopActions = false
 
-    /** The previous wake had not restored Syncthing yet: its record must survive. */
-    var syncthingRestoreCarried = false
+    /** What a wake has to restore survives a STOP that is never confirmed. */
+    var keepSyncthingRecord = false
 
     var startedAtElapsed = 0L
     var syncthingProbeInFlight = false
@@ -35,7 +35,7 @@ internal class SleepStopWaitState {
         pendingWifi = false
         pendingBluetooth = false
         pendingSyncthing = false
-        syncthingRestoreCarried = false
+        keepSyncthingRecord = false
         pendingPostStopActions = false
     }
 

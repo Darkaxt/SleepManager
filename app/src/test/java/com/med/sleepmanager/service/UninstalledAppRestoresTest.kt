@@ -34,6 +34,12 @@ class UninstalledAppRestoresTest {
             assertTrue(isKept(TailscaleConnector.id, state, OFFICIAL_PACKAGE))
             assertFalse(isKept(TailscaleConnector.id, state, TAILDNS_PACKAGE))
         }
+        assertTrue(
+            isKept(TailscaleConnector.id, "disconnect_again:$TAILDNS_PACKAGE", TAILDNS_PACKAGE)
+        )
+        assertFalse(
+            isKept(TailscaleConnector.id, "disconnect_again:$OFFICIAL_PACKAGE", TAILDNS_PACKAGE)
+        )
         assertEquals("Wake → Tailscale is no longer installed", DiagnosticsStateStore.lastEvent(context))
     }
 

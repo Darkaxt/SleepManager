@@ -82,10 +82,6 @@ class SleepManagerService : Service() {
         private const val CHANNEL_ID = "sleep_manager"
         private const val NOTIFICATION_ID = 5217
         private const val NETWORK_READY_TIMEOUT_MS = 15000L
-        private const val SYNCTHING_STOP_GRACE_MS = 1000L
-        private const val SYNCTHING_UNVERIFIED_STOP_GRACE_MS = 2500L
-        private const val SYNC_STOP_POLL_INTERVAL_MS = 250L
-        private const val SYNC_STOP_TIMEOUT_MS = 5_000L
         private const val DEVICE_CONTROL_RESTORE_INTERVAL_MS = 500L
         private const val DEVICE_CONTROL_RESTORE_MAX_ATTEMPTS = 6
         private const val SLEEP_TRANSITION_WAKELOCK_TIMEOUT_MS = 8_000L
@@ -113,15 +109,6 @@ class SleepManagerService : Service() {
             private set
     }
 
-    private enum class SyncthingSleepSummaryState {
-        NOT_MANAGED,
-        STOP_NOT_SENT,
-        STOP_SENT,
-        STOP_CONFIRMED,
-        STOP_UNVERIFIED,
-        STOP_NOT_CONFIRMED
-    }
-
     /**
      * Set at the end of onDestroy(). Executor tasks (Syncthing
      * probes, diagnostics) and anonymous postDelayed blocks can still try to
@@ -142,8 +129,6 @@ class SleepManagerService : Service() {
     private var helperResultReceiverRegistered = false
 
     private val helperWakeResultState = HelperWakeResultState()
-    private var syncthingSleepSummaryState =
-        SyncthingSleepSummaryState.NOT_MANAGED
     private val sleepCycleRuntimeState = SleepCycleRuntimeState()
     private val syncthingPreSleepProber by lazy {
         SyncthingPreSleepProber(
@@ -186,7 +171,24 @@ class SleepManagerService : Service() {
         }
     }
 
-    private val sleepStopWaitState = SleepStopWaitState()
+    private val sleepStopWait by lazy {
+        SleepStopWait(
+            context = this,
+            executor = syncStopProbeExecutor,
+            schedule = { task, delayMs -> handler.postDelayed(task, delayMs) },
+            unschedule = { task -> handler.removeCallbacks(task) },
+            acquireWakeLock = { timeoutMs ->
+                acquireSleepTransitionWakeLock(SleepTransitionHold.SYNC_STOP_WAIT, timeoutMs)
+            },
+            releaseWakeLock = {
+                releaseSleepTransitionWakeLock(SleepTransitionHold.SYNC_STOP_WAIT)
+            },
+            extraWakeLockMs = SLEEP_TRANSITION_WAKELOCK_TIMEOUT_MS,
+            elapsedRealtime = SystemClock::elapsedRealtime,
+            verifyStop = SyncthingConnector::verifyStopAfterGrace,
+            onReady = ::applySleepConnectivityAfterRaOfflineProxyGate
+        )
+    }
     private val syncStopProbeExecutor = Executors.newSingleThreadExecutor()
     private val lidProbeExecutor = Executors.newSingleThreadExecutor()
     private var lidMonitorStartPending = false
@@ -409,10 +411,6 @@ class SleepManagerService : Service() {
         sleepDelayState.clear()
         Log.i(TAG, "Sleep delay elapsed -> applying sleep actions")
         performFreshSleepActions()
-    }
-
-    private val sleepRadioRunnable = Runnable {
-        continueSleepRadioAfterSyncStop()
     }
 
     private val closedLidGuardRunnable = Runnable {
@@ -1304,7 +1302,7 @@ class SleepManagerService : Service() {
 
         cancelSleepDelay()
         slotWait.cancel()
-        clearPendingSleepStopWait()
+        sleepStopWait.clear()
         sleepCycleRuntimeState.clearSkippedByConditions()
         releaseAllSleepTransitionWakeLocks()
         // No lid or dock automation while restoring; a pending first probe
@@ -1604,15 +1602,12 @@ class SleepManagerService : Service() {
                     (System.currentTimeMillis() - existingCycle.startedAt)
                         .coerceAtLeast(0L)
 
-                sleepStopWaitState.pendingPostStopActions = true
-                sleepStopWaitState.pendingWifi =
-                    radioSleepPending && existingCycle.wifiManaged
-                sleepStopWaitState.pendingBluetooth =
-                    radioSleepPending && existingCycle.bluetoothManaged
-                sleepStopWaitState.pendingSyncthing =
-                    waitForManagedStops && syncthingStopPending
-
-                initializeSleepStopWait(elapsed)
+                sleepStopWait.resume(
+                    wifi = radioSleepPending && existingCycle.wifiManaged,
+                    bluetooth = radioSleepPending && existingCycle.bluetoothManaged,
+                    syncthing = waitForManagedStops && syncthingStopPending,
+                    elapsedMs = elapsed
+                )
 
                 if (waitForTailscale) {
                     Log.i(
@@ -1621,7 +1616,7 @@ class SleepManagerService : Service() {
                     )
                     tailscaleVerifier.scheduleSleepVerification(resetAttempts = true)
                 } else {
-                    scheduleSleepRadioStopCheck(0L)
+                    sleepStopWait.scheduleCheck(0L)
                     Log.i(
                         TAG,
                         "Recovered pending sleep transaction; resuming post-STOP sleep actions"
@@ -1680,7 +1675,7 @@ class SleepManagerService : Service() {
     private fun performFreshSleepActions() {
         sleepCycleRuntimeState.markActionsApplied()
 
-        handler.removeCallbacks(sleepRadioRunnable)
+        sleepStopWait.unscheduleCheck()
         slotWait.cancel()
         releaseSleepPipelineWakeLocks()
 
@@ -1825,24 +1820,11 @@ class SleepManagerService : Service() {
                 null
             }
 
-        syncthingSleepSummaryState =
-            when {
-                !syncthing ->
-                    SyncthingSleepSummaryState.NOT_MANAGED
-                syncthingResult?.changed != true ->
-                    SyncthingSleepSummaryState.STOP_NOT_SENT
-                syncthingPreSleepProbe?.state ==
-                    SyncthingConnector.PreSleepState.CONFIRMED_RUNNING ->
-                    SyncthingSleepSummaryState.STOP_SENT
-                else ->
-                    SyncthingSleepSummaryState.STOP_UNVERIFIED
-            }
-
         // A record that is still owed names the same app; it only changes when
         // this probe knows more than it does.
-        val keepsCarriedRecord =
-            syncthingRestoreCarried &&
-                syncthingPreSleepProbe?.state != SyncthingConnector.PreSleepState.CONFIRMED_RUNNING
+        val syncthingConfirmedRunning =
+            syncthingPreSleepProbe?.state == SyncthingConnector.PreSleepState.CONFIRMED_RUNNING
+        val keepsCarriedRecord = syncthingRestoreCarried && !syncthingConfirmedRunning
         if (syncthingResult?.changed == true && !keepsCarriedRecord) {
             SleepCycleStore.recordConnectorChange(
                 this,
@@ -1904,24 +1886,22 @@ class SleepManagerService : Service() {
                 !waitForManagedStops ->
                     DiagnosticsStateStore.recordEvent(
                         this,
-                        when (syncthingSleepSummaryState) {
-                            SyncthingSleepSummaryState.STOP_UNVERIFIED ->
-                                "Sleep → Syncthing STOP sent · state unverified"
-                            else ->
-                                "Sleep → Syncthing STOP sent"
+                        if (syncthingConfirmedRunning) {
+                            "Sleep → Syncthing STOP sent"
+                        } else {
+                            "Sleep → Syncthing STOP sent · state unverified"
                         }
                     )
             }
         }
 
         if (waitForManagedStops || waitForTailscale) {
-            sleepStopWaitState.pendingPostStopActions = true
-            sleepStopWaitState.pendingWifi = wifi
-            sleepStopWaitState.pendingBluetooth = bluetooth
-            sleepStopWaitState.pendingSyncthing =
-                waitForManagedStops && syncthingStopRequested
-            sleepStopWaitState.syncthingRestoreCarried = syncthingRestoreCarried
-            initializeSleepStopWait()
+            sleepStopWait.begin(
+                wifi = wifi,
+                bluetooth = bluetooth,
+                syncthing = waitForManagedStops && syncthingStopRequested,
+                restoreCarried = syncthingRestoreCarried
+            )
 
             if (waitForTailscale) {
                 Log.i(
@@ -1930,7 +1910,7 @@ class SleepManagerService : Service() {
                 )
                 tailscaleVerifier.scheduleSleepVerification(resetAttempts = true)
             } else {
-                scheduleSleepRadioStopCheck()
+                sleepStopWait.scheduleCheck()
             }
         } else {
             if (tailscaleVerificationPending) {
@@ -1945,225 +1925,11 @@ class SleepManagerService : Service() {
 
         if (
             SleepWakePolicy.shouldCompleteSleepCycleAfterFreshActions(
-                postStopActionsPending =
-                    sleepStopWaitState.pendingPostStopActions
+                postStopActionsPending = sleepStopWait.isPending
             )
         ) {
             SleepCycleStore.completeIfRestored(this)
         }
-    }
-
-    private fun initializeSleepStopWait(
-        elapsedBeforeRecoveryMs: Long = 0L
-    ) {
-        sleepStopWaitState.begin(
-            nowElapsed = SystemClock.elapsedRealtime(),
-            elapsedBeforeRecoveryMs = elapsedBeforeRecoveryMs,
-            timeoutMs = SYNC_STOP_TIMEOUT_MS
-        )
-
-        acquireSleepTransitionWakeLock(
-            SleepTransitionHold.SYNC_STOP_WAIT,
-            SYNC_STOP_TIMEOUT_MS +
-                SLEEP_TRANSITION_WAKELOCK_TIMEOUT_MS
-        )
-
-        Log.i(
-            TAG,
-            "Waiting before disruptive sleep actions: Syncthing=${sleepStopWaitState.pendingSyncthing} " +
-                "timeout=${SYNC_STOP_TIMEOUT_MS}ms"
-        )
-    }
-
-    private fun scheduleSleepRadioStopCheck(
-        delayMs: Long = SYNC_STOP_POLL_INTERVAL_MS
-    ) {
-        handler.removeCallbacks(sleepRadioRunnable)
-        handler.postDelayed(
-            sleepRadioRunnable,
-            delayMs.coerceAtLeast(0L)
-        )
-    }
-
-    private fun continueSleepRadioAfterSyncStop() {
-        if (!sleepStopWaitState.pendingPostStopActions) {
-            releaseSleepTransitionWakeLock(SleepTransitionHold.SYNC_STOP_WAIT)
-            return
-        }
-
-        val now = SystemClock.elapsedRealtime()
-        if (sleepStopWaitState.startedAtElapsed == 0L) {
-            sleepStopWaitState.startedAtElapsed = now
-        }
-        val elapsed = now - sleepStopWaitState.startedAtElapsed
-        val timedOut = elapsed >= SYNC_STOP_TIMEOUT_MS
-
-        if (
-            sleepStopWaitState.pendingSyncthing &&
-            !sleepStopWaitState.syncthingConfirmed &&
-            !timedOut
-        ) {
-            if (elapsed < SYNCTHING_STOP_GRACE_MS) {
-                scheduleSleepRadioStopCheck(
-                    (SYNCTHING_STOP_GRACE_MS - elapsed)
-                        .coerceAtMost(SYNC_STOP_POLL_INTERVAL_MS)
-                )
-                return
-            }
-
-            if (!sleepStopWaitState.syncthingProbeInFlight) {
-                sleepStopWaitState.syncthingProbeInFlight = true
-                val generation = sleepStopWaitState.generation
-                val restoreToken =
-                    SleepCycleStore.connectorChange(
-                        this,
-                        SyncthingConnector.id
-                    )?.restoreToken
-
-                syncStopProbeExecutor.execute {
-                    val verification =
-                        runCatching {
-                            SyncthingConnector.verifyStopAfterGrace(
-                                restoreToken
-                            )
-                        }.getOrElse { error ->
-                            Log.w(TAG, "Syncthing STOP verification failed", error)
-                            null
-                        }
-
-                    handler.post {
-                        if (generation != sleepStopWaitState.generation) {
-                            return@post
-                        }
-
-                        sleepStopWaitState.syncthingProbeInFlight = false
-                        if (
-                            sleepStopWaitState.pendingSyncthing &&
-                            SleepCycleStore.isActive(this)
-                        ) {
-                            val elapsedNow =
-                                SystemClock.elapsedRealtime() -
-                                    sleepStopWaitState.startedAtElapsed
-
-                            when (verification) {
-                                true -> {
-                                    sleepStopWaitState.syncthingConfirmed = true
-                                    syncthingSleepSummaryState =
-                                        SyncthingSleepSummaryState.STOP_CONFIRMED
-                                    Log.i(
-                                        TAG,
-                                        "Syncthing STOP confirmed before disruptive sleep actions"
-                                    )
-                                    DiagnosticsStateStore.recordEvent(
-                                        this@SleepManagerService,
-                                        "Sleep → Syncthing STOP confirmed"
-                                    )
-                                }
-
-                                false -> {
-                                    Log.i(
-                                        TAG,
-                                        "Syncthing still running; delaying disruptive sleep actions while STOP completes"
-                                    )
-                                }
-
-                                null -> {
-                                    if (
-                                        elapsedNow >=
-                                        SYNCTHING_UNVERIFIED_STOP_GRACE_MS
-                                    ) {
-                                        // No supported state API exists for this
-                                        // target. Keep a conservative fixed grace
-                                        // instead of treating an unreachable local
-                                        // health endpoint as proof that STOP finished.
-                                        sleepStopWaitState.syncthingConfirmed = true
-                                        syncthingSleepSummaryState =
-                                            SyncthingSleepSummaryState.STOP_UNVERIFIED
-                                        Log.i(
-                                            TAG,
-                                            "Syncthing STOP state unavailable; fallback grace elapsed before disruptive sleep actions"
-                                        )
-                                        DiagnosticsStateStore.recordEvent(
-                                            this@SleepManagerService,
-                                            "Sleep → Syncthing STOP sent · state unverified"
-                                        )
-                                    }
-                                }
-                            }
-
-                            val nextDelay =
-                                if (
-                                    verification == null &&
-                                    !sleepStopWaitState.syncthingConfirmed
-                                ) {
-                                    (
-                                        SYNCTHING_UNVERIFIED_STOP_GRACE_MS -
-                                            elapsedNow
-                                    ).coerceAtLeast(0L)
-                                } else {
-                                    0L
-                                }
-
-                            scheduleSleepRadioStopCheck(nextDelay)
-                        }
-                    }
-                }
-            }
-            return
-        }
-
-        if (
-            !timedOut &&
-            sleepStopWaitState.pendingSyncthing &&
-            !sleepStopWaitState.syncthingConfirmed
-        ) {
-            scheduleSleepRadioStopCheck()
-            return
-        }
-
-        if (sleepStopWaitState.pendingSyncthing && !sleepStopWaitState.syncthingConfirmed) {
-            syncthingSleepSummaryState =
-                SyncthingSleepSummaryState.STOP_NOT_CONFIRMED
-            if (
-                !sleepStopWaitState.syncthingRestoreCarried &&
-                SleepCycleStore.hasConnectorChange(
-                    this,
-                    SyncthingConnector.id
-                )
-            ) {
-                SleepCycleStore.clearConnectorChange(
-                    this,
-                    SyncthingConnector.id
-                )
-            }
-            Log.w(
-                TAG,
-                "Syncthing STOP not confirmed before disruptive sleep actions timeout"
-            )
-            DiagnosticsStateStore.recordEvent(
-                this,
-                "Sleep → Syncthing STOP not confirmed before disruptive sleep actions"
-            )
-        }
-
-        val wifi = sleepStopWaitState.pendingWifi
-        val bluetooth = sleepStopWaitState.pendingBluetooth
-
-        clearPendingSleepStopWait()
-
-        Log.i(
-            TAG,
-            "Sync STOP gate complete -> applying sleep device controls and radios"
-        )
-        applySleepConnectivityAfterRaOfflineProxyGate(
-            wifi = wifi,
-            bluetooth = bluetooth
-        )
-    }
-
-    private fun clearPendingSleepStopWait() {
-        handler.removeCallbacks(sleepRadioRunnable)
-        sleepStopWaitState.clear()
     }
 
     private fun applySleepConnectivityAfterRaOfflineProxyGate(
@@ -2345,7 +2111,7 @@ class SleepManagerService : Service() {
         val needsWakeRestore = tailscaleVerifier.consumeWakeRestoreNeeded()
 
         if (realWake || needsWakeRestore) {
-            sleepStopWaitState.clearPendingActions()
+            sleepStopWait.dropPendingActions()
 
             val shouldRestoreNow =
                 needsWakeRestore &&
@@ -2360,8 +2126,8 @@ class SleepManagerService : Service() {
             return
         }
 
-        if (sleepStopWaitState.pendingPostStopActions) {
-            scheduleSleepRadioStopCheck(0L)
+        if (sleepStopWait.isPending) {
+            sleepStopWait.scheduleCheck(0L)
         } else {
             SleepCycleStore.completeIfRestored(this)
         }
@@ -2558,7 +2324,7 @@ class SleepManagerService : Service() {
                     sleepDelayPending = sleepDelayState.isPending,
                     cycleActive = SleepCycleStore.isActive(this),
                     actionsApplied = sleepCycleRuntimeState.actionsApplied,
-                    stopWaitPending = sleepStopWaitState.pendingPostStopActions
+                    stopWaitPending = sleepStopWait.isPending
                 )
             if (preserveSleepTransaction) {
                 sleepCycleRuntimeState.markFalseWakeResleepPending()
@@ -2624,7 +2390,7 @@ class SleepManagerService : Service() {
             Log.i(TAG, "Sleep delay cancelled by wake")
         }
 
-        clearPendingSleepStopWait()
+        sleepStopWait.clear()
         syncthingPreSleepProber.invalidate()
         releaseAllSleepTransitionWakeLocks()
 
@@ -3651,8 +3417,8 @@ class SleepManagerService : Service() {
             sleepDelayState.clear()
         }
         handler.removeCallbacks(resumeSleepRunnable)
-        clearPendingSleepStopWait()
-        tailscaleVerifier.cancel()
+        sleepStopWait.clear()
+        tailscaleVerifier.stop()
         handler.removeCallbacks(closedLidGuardRunnable)
         handler.removeCallbacks(closedLidScreenOnRecheckRunnable)
         handler.removeCallbacks(dockDisconnectRunnable)

@@ -46,6 +46,7 @@ open class SleepManagerHelperReceiver : BroadcastReceiver() {
         private const val KEY_WIFI_MANAGED = "wifi_managed"
         private const val KEY_BT_MANAGED = "bt_managed"
         private const val KEY_BT_TURNED_ON_AT = "bt_turned_on_at"
+        private const val KEY_WIFI_TURNED_ON_AT = "wifi_turned_on_at"
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
@@ -213,8 +214,17 @@ open class SleepManagerHelperReceiver : BroadcastReceiver() {
             context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val bluetooth = bluetoothAdapter(context)
 
-        val wifiWasOn = safeWifiState(wifiManager)
         val airplaneModeOn = isAirplaneModeOn(context)
+        val wifiWasOn =
+            HelperCyclePolicy.wifiOnBeforeSleep(
+                safeWifiState(wifiManager),
+                isWifiTurningOn(wifiManager),
+                HelperCyclePolicy.wifiJustTurnedOn(
+                    prefs.getLong(KEY_WIFI_TURNED_ON_AT, 0L),
+                    SystemClock.elapsedRealtime()
+                ),
+                airplaneModeOn
+            )
         val bluetoothWasOn =
             HelperCyclePolicy.bluetoothOnBeforeSleep(
                 safeBluetoothState(bluetooth),
@@ -561,6 +571,13 @@ open class SleepManagerHelperReceiver : BroadcastReceiver() {
         val wifiRestoreSuccess = !wifiRestoreRequired || wifiRestored
         val bluetoothRestoreSuccess = !bluetoothRestoreRequired || bluetoothRestored
         val restoreSuccess = wifiRestoreSuccess && bluetoothRestoreSuccess
+        // Kept across a retry that only Bluetooth still needs.
+        val wifiTurnedOnAt =
+            if (wifiRestoreAttempted && wifiRestored) {
+                SystemClock.elapsedRealtime()
+            } else {
+                prefs.getLong(KEY_WIFI_TURNED_ON_AT, 0L)
+            }
 
         if (restoreSuccess) {
             prefs.edit()
@@ -570,11 +587,13 @@ open class SleepManagerHelperReceiver : BroadcastReceiver() {
                     KEY_BT_TURNED_ON_AT,
                     if (bluetoothRestoreAttempted) SystemClock.elapsedRealtime() else 0L
                 )
+                .putLong(KEY_WIFI_TURNED_ON_AT, wifiTurnedOnAt)
                 .commit()
         } else {
             prefs.edit()
                 .putBoolean(KEY_WIFI_CHANGED, wifiChanged && !wifiRestoreSuccess)
                 .putBoolean(KEY_BT_CHANGED, bluetoothChanged && !bluetoothRestoreSuccess)
+                .putLong(KEY_WIFI_TURNED_ON_AT, wifiTurnedOnAt)
                 .commit()
         }
 
@@ -682,6 +701,14 @@ open class SleepManagerHelperReceiver : BroadcastReceiver() {
     private fun safeWifiState(wifiManager: WifiManager?): Boolean =
         try {
             wifiManager?.isWifiEnabled == true
+        } catch (t: Throwable) {
+            Log.e(TAG, "Unable to read Wi-Fi state", t)
+            false
+        }
+
+    private fun isWifiTurningOn(wifiManager: WifiManager?): Boolean =
+        try {
+            wifiManager?.wifiState == WifiManager.WIFI_STATE_ENABLING
         } catch (t: Throwable) {
             Log.e(TAG, "Unable to read Wi-Fi state", t)
             false

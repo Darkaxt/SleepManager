@@ -58,19 +58,13 @@ internal class TailscaleVerifier(
     private val sleepVerifyRunnable = Runnable { verifySleepDisconnect() }
     private val wakeVerifyRunnable = Runnable { verifyWakeReconnect() }
 
-    /**
-     * A new sleep disconnects the client that the previous wake still has to
-     * reconnect. Its restore token stays as it is meanwhile.
-     */
-    private var disconnectingAgain = false
-
     private fun token(): String? =
         SleepCycleStore.connectorChange(context, TailscaleConnector.id)?.restoreToken
 
     /** The client whose DISCONNECT is being verified, if any. */
     private fun verificationTarget(token: String?): String? =
         TailscaleTransactionToken.disconnectTarget(token)
-            ?: TailscaleTransactionToken.restoreTarget(token).takeIf { disconnectingAgain }
+            ?: TailscaleTransactionToken.disconnectAgainTarget(token)
 
     fun isSleepVerificationPending(): Boolean = verificationTarget(token()) != null
 
@@ -83,15 +77,29 @@ internal class TailscaleVerifier(
 
     /**
      * Disconnects that client again, whether its reconnect is still on the way
-     * or has just succeeded. Ownership never moves to another client here.
+     * or has just succeeded. Ownership never moves to another client here. The
+     * record says so before DISCONNECT is sent, so a restarted process still
+     * waits for the outcome.
      */
     fun disconnectAgain(): Boolean {
         val token = token()
         val packageName = unfinishedClient(token) ?: return false
+        if (TailscaleTransactionToken.restoreTarget(token) != null) {
+            record(TailscaleTransactionToken.disconnectAgain(packageName))
+        }
         val sent = clients.sendDisconnect(packageName)
-        disconnectingAgain =
-            sent && TailscaleTransactionToken.restoreTarget(token) != null
+        if (!sent) endDisconnectAgain()
         return sent
+    }
+
+    private fun record(token: String) =
+        SleepCycleStore.recordConnectorChange(context, TailscaleConnector.id, token)
+
+    /** Whatever came of it, the client is still to be reconnected. */
+    private fun endDisconnectAgain() {
+        TailscaleTransactionToken.disconnectAgainTarget(token())?.let { packageName ->
+            record(TailscaleTransactionToken.restore(packageName))
+        }
     }
 
     fun prepareForWake() {
@@ -119,7 +127,7 @@ internal class TailscaleVerifier(
     }
 
     fun scheduleWakeVerification() {
-        disconnectingAgain = false
+        endDisconnectAgain()
         unschedule(wakeVerifyRunnable)
         state.resetWakeAttempts()
         schedule(
@@ -140,11 +148,17 @@ internal class TailscaleVerifier(
         state.consumeWakeRestoreNeeded()
     }
 
+    /** The checks are over; what was being disconnected is still to be restored. */
     fun cancel() {
+        stop()
+        endDisconnectAgain()
+    }
+
+    /** The service ends; its next instance goes on from the record. */
+    fun stop() {
         unschedule(sleepVerifyRunnable)
         unschedule(wakeVerifyRunnable)
         state.reset()
-        disconnectingAgain = false
     }
 
     private fun verifySleepDisconnect() {
@@ -182,7 +196,7 @@ internal class TailscaleVerifier(
             return
         }
 
-        if (disconnectingAgain) {
+        if (TailscaleTransactionToken.disconnectAgainTarget(change.restoreToken) != null) {
             // The client stays owed to the user: the next wake reconnects it.
             Log.i(TAG, "Tailscale still connected after a second DISCONNECT; restore kept")
             DiagnosticsStateStore.recordEvent(
@@ -244,7 +258,7 @@ internal class TailscaleVerifier(
     private fun finishSleepVerification() {
         unschedule(sleepVerifyRunnable)
         state.resetSleepAttempts()
-        disconnectingAgain = false
+        endDisconnectAgain()
         releaseWakeLock()
         onSleepVerificationFinished()
     }

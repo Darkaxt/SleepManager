@@ -59,7 +59,7 @@ class SleepStopWaitStateTest {
             pendingBluetooth = true
             pendingSyncthing = true
             pendingPostStopActions = true
-            syncthingRestoreCarried = true
+            keepSyncthingRecord = true
             startedAtElapsed = 9_000L
             syncthingProbeInFlight = true
             syncthingConfirmed = true
@@ -73,7 +73,7 @@ class SleepStopWaitStateTest {
         assertFalse(state.pendingBluetooth)
         assertFalse(state.pendingSyncthing)
         assertFalse(state.pendingPostStopActions)
-        assertFalse(state.syncthingRestoreCarried)
+        assertFalse(state.keepSyncthingRecord)
         assertEquals(0L, state.startedAtElapsed)
         assertFalse(state.syncthingProbeInFlight)
         assertFalse(state.syncthingConfirmed)
